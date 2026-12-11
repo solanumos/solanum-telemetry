@@ -4,6 +4,7 @@ use std::io::{self, Read, Seek, SeekFrom};
 use std::os::fd::FromRawFd;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use serde_json::Value;
@@ -17,6 +18,14 @@ use crate::{helper, why};
 
 const DAYS: [u64; 4] = [7, 30, 90, 365];
 const SPACE: [u64; 5] = [50, 100, 250, 500, 1000];
+
+struct Log {
+    name: String,
+    label: String,
+    text: Option<String>,
+}
+
+static LOGS: Mutex<Option<Vec<Log>>> = Mutex::new(None);
 
 fn me() -> Command {
     let path = env::current_exe().unwrap_or_else(|_| PathBuf::from("/usr/bin/solanum-telemetry"));
@@ -67,6 +76,7 @@ fn make(screen: &mut Screen) {
 }
 
 fn change(screen: &mut Screen, action: &str, verb: &str, args: &[&str]) {
+    *LOGS.lock().unwrap_or_else(PoisonError::into_inner) = None;
     let events = match helper(action, verb, args) {
         Ok(events) => events,
         Err(error) => return screen.notice(&error.to_string()),
@@ -78,45 +88,67 @@ fn change(screen: &mut Screen, action: &str, verb: &str, args: &[&str]) {
     }
 }
 
-fn look(screen: &mut Screen) {
-    let (ok, text) = match captured(screen, &["crashes", "--json"]) {
+fn read(screen: &mut Screen) -> Option<Vec<Log>> {
+    let (ok, text) = match captured(screen, &["crashes", "--json", "--logs"]) {
         Ok(found) => found,
-        Err(error) => return screen.notice(&error.to_string()),
+        Err(error) => {
+            screen.notice(&error.to_string());
+            return None;
+        }
     };
     let all = match serde_json::from_str::<Value>(&text) {
         Ok(Value::Array(all)) if ok => all,
-        _ => return screen.notice(&t("The crash logs can't be read", &[])),
+        _ => {
+            screen.notice(&t("The crash logs can't be read", &[]));
+            return None;
+        }
     };
-    let mut names = Vec::new();
-    let mut labels = Vec::new();
+    let mut logs = Vec::new();
     for one in all.iter().rev() {
         let (Some(name), Some(kind)) = (one["name"].as_str(), one["kind"].as_str()) else {
             continue;
         };
         let when = one["when"].as_i64().unwrap_or(0).saturating_mul(1_000_000);
         let what = one["program"].as_str().unwrap_or(kind);
-        labels.push(format!("{}  {what}", time::local(time::from_micros(when))));
-        names.push(name.to_string());
+        logs.push(Log {
+            name: name.to_string(),
+            label: format!("{}  {what}", time::local(time::from_micros(when))),
+            text: one["text"].as_str().map(String::from),
+        });
     }
-    if labels.is_empty() {
+    Some(logs)
+}
+
+fn look(screen: &mut Screen) {
+    let mut cached = LOGS.lock().unwrap_or_else(PoisonError::into_inner);
+    if cached.is_none() {
+        *cached = read(screen);
+    }
+    let Some(logs) = cached.as_mut() else {
+        return;
+    };
+    if logs.is_empty() {
         return screen.notice(&t("No crash logs are kept", &[]));
     }
     let title = t("Kept crash logs", &[]);
     loop {
-        let items: Vec<&str> = labels.iter().map(String::as_str).collect();
+        let items: Vec<&str> = logs.iter().map(|log| log.label.as_str()).collect();
         let Ok(Some(picked)) = screen.choose(&title, &[], &items) else {
             return;
         };
-        let Some(at) = labels.iter().position(|label| *label == picked) else {
+        let Some(log) = logs.iter_mut().find(|log| log.label == picked) else {
             return;
         };
-        match captured(screen, &["show", &names[at]]) {
-            Ok((true, text)) => {
-                let lines: Vec<String> = text.lines().map(String::from).collect();
-                let _ = screen.view(&names[at], &lines);
+        if log.text.is_none() {
+            match captured(screen, &["show", &log.name]) {
+                Ok((true, text)) => log.text = Some(text),
+                Ok(_) => screen.notice(&t("The crash log can't be read", &[])),
+                Err(error) => screen.notice(&error.to_string()),
             }
-            Ok(_) => screen.notice(&t("The crash log can't be read", &[])),
-            Err(error) => screen.notice(&error.to_string()),
+        }
+        if let Some(text) = &log.text {
+            let lines: Vec<String> = text.lines().map(String::from).collect();
+            let _ = screen.view(&log.name, &lines);
         }
     }
 }
