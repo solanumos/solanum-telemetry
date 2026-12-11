@@ -16,7 +16,7 @@ use solanum_telemetry::time;
 
 const USAGE: &str = "usage: solanum-telemetry [--tui]
        solanum-telemetry report [--full] [--raw] [--to FOLDER] [--events]
-       solanum-telemetry crashes [--json]
+       solanum-telemetry crashes [--json [--logs]]
        solanum-telemetry show NAME
        solanum-telemetry forget [--events]
        solanum-telemetry keep [--json]
@@ -29,6 +29,7 @@ pub struct Listed {
     pub kind: String,
     pub when: i64,
     pub size: u64,
+    pub text: Option<String>,
 }
 
 pub fn helper(action: &str, verb: &str, args: &[&str]) -> io::Result<Events> {
@@ -107,12 +108,14 @@ fn run_helper(action: &str, verb: &str, args: &[&str], relayed: bool) -> ExitCod
     }
 }
 
-pub fn listed() -> Result<Vec<Listed>, ExitCode> {
-    let mut events = helper("gather", "list", &[]).map_err(|error| {
+pub fn listed(logs: bool) -> Result<Vec<Listed>, ExitCode> {
+    let args: &[&str] = if logs { &["logs"] } else { &[] };
+    let mut events = helper("gather", "list", args).map_err(|error| {
         eprintln!("{error}");
         ExitCode::FAILURE
     })?;
-    let mut found = Vec::new();
+    let mut found: Vec<Listed> = Vec::new();
+    let mut part: Option<usize> = None;
     let mut told = false;
     for event in events.by_ref() {
         match (event.kind, &event.items[..]) {
@@ -121,7 +124,23 @@ pub fn listed() -> Result<Vec<Listed>, ExitCode> {
                 kind: kind.clone(),
                 when: when.parse().unwrap_or(0),
                 size: size.parse().unwrap_or(0),
+                text: None,
             }),
+            (Kind::Rule, _) => {
+                part = found.iter().position(|one| one.name == event.text);
+                if let Some(at) = part {
+                    found[at].text = Some(String::new());
+                }
+            }
+            (Kind::Text, lines) => {
+                if let Some(at) = part {
+                    let text = found[at].text.get_or_insert_with(String::new);
+                    for line in lines {
+                        text.push_str(line);
+                        text.push('\n');
+                    }
+                }
+            }
             (Kind::Fail, _) => {
                 eprintln!("{}", event.text);
                 told = true;
@@ -142,8 +161,8 @@ fn program(one: &Listed) -> Option<&str> {
     Some(rest.rsplit_once('-')?.0)
 }
 
-fn crashes(json: bool) -> ExitCode {
-    let all = match listed() {
+fn crashes(json: bool, logs: bool) -> ExitCode {
+    let all = match listed(logs) {
         Ok(all) => all,
         Err(code) => return code,
     };
@@ -156,6 +175,9 @@ fn crashes(json: bool) -> ExitCode {
                 });
                 if let Some(program) = program(one) {
                     each["program"] = Value::from(program);
+                }
+                if let Some(text) = &one.text {
+                    each["text"] = Value::from(text.as_str());
                 }
                 each
             })
@@ -258,8 +280,9 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         ["report", ref rest @ ..] => report::run(rest),
-        ["crashes"] => crashes(false),
-        ["crashes", "--json"] => crashes(true),
+        ["crashes"] => crashes(false, false),
+        ["crashes", "--json"] => crashes(true, false),
+        ["crashes", "--json", "--logs"] => crashes(true, true),
         ["show", name] => show(name),
         ["forget"] => run_helper("forget", "forget", &[], relayed),
         ["keep"] => kept(false),

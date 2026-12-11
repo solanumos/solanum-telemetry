@@ -15,17 +15,28 @@ const UNIT: &str = "solanum-crash-logs.service";
 const NAME: &str = r"[0-9]{8}-[0-9]{6}Z-[A-Za-z0-9.+_-]{1,200}\.(?:txt|log)";
 const DAYS: &str = r"[1-9][0-9]{0,2}|[1-2][0-9]{3}|3[0-5][0-9]{2}|36[0-4][0-9]|3650";
 const SPACE: &str = r"[1-9][0-9]{1,2}|1000";
+const SHOWN: u64 = 16 << 20;
 
 fn say(kind: Kind, text: &str) {
     events::send(&Event::new(kind, text));
 }
 
-fn list(_: &Call) -> Done {
-    for one in Folder::open()?.kept() {
+fn list(call: &Call) -> Done {
+    let folder = Folder::open()?;
+    let all = folder.kept();
+    for one in &all {
         let when = time::seconds(one.when).to_string();
         let size = one.size.to_string();
         let items = [folder::kind(&one.name), when.as_str(), size.as_str()];
         events::send(&Event::new(Kind::Result, &one.name).with(&items));
+    }
+    if call.args.is_empty() {
+        return Ok(());
+    }
+    for one in gather::newest(all, SHOWN).0 {
+        if let Ok(data) = folder.read(&one.name) {
+            gather::send_part(&one.name, &String::from_utf8_lossy(&data));
+        }
     }
     Ok(())
 }
@@ -116,7 +127,8 @@ fn forget(_: &Call) -> Done {
 fn main() -> ExitCode {
     words::start("solanum-telemetry");
     Helper::new("telemetry")
-        .verb("list", "", list)
+        .verb("list", "logs", list)
+        .takes(0..=1)
         .action("gather")
         .kept()
         .describe(
