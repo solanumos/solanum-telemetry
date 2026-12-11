@@ -1,0 +1,13 @@
+Package: solanum-telemetry
+Architecture: any
+Maintainer: Ahmadlolbit <ahmadyassin714@gmail.com>
+Depends: ${shlibs:Depends}, solanum-desktop, systemd-coredump
+Section: admin
+Priority: optional
+Homepage: https://github.com/solanumos/solanum-telemetry
+Description: Nothing is sent: crash logs kept here, and a report you send
+ What went wrong on this computer, kept on it for root alone: each start's
+ kernel errors and failed services, each crash's summary and each login's
+ Sway log. A notice tells you when a program of yours stops, and one zip,
+ with addresses masked and titles and serial numbers hidden, holds a report
+ for you to read and send yourself.
