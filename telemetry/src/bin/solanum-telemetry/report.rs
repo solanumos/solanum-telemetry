@@ -256,6 +256,12 @@ pub fn run(rest: &[&str]) -> ExitCode {
     let mut parts = gathered.parts;
     if !asked.raw {
         let names = Names::new(unsafe { libc::getuid() }, &gathered.wifi);
+        if !names.knows_you() {
+            gathered.notes.push(t(
+                "Your account isn't known here, so the masks can't hide its name.",
+                &[],
+            ));
+        }
         let mut taken = HashSet::new();
         for part in &mut parts {
             part.text = names.hide(&mask::hide(&part.text));

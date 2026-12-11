@@ -1,6 +1,7 @@
+use std::env;
 use std::ffi::CStr;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use solanum_common::fs as files;
 
@@ -30,6 +31,7 @@ struct Name {
 pub struct Names {
     names: Vec<Name>,
     starts: Vec<char>,
+    you: bool,
 }
 
 fn lower(letter: char) -> char {
@@ -135,14 +137,14 @@ fn sources() -> Vec<String> {
 
 impl Names {
     pub fn new(you: u32, wifi: &[String]) -> Names {
-        let people = accounts::people();
+        let mut people = accounts::people();
+        let listed = people.iter().position(|person| person.uid == you);
+        let listed = listed.map(|at| people.remove(at));
+        let me = accounts::account(you).or(listed);
+        let homes = me.iter().map(|me| me.home.clone());
         let mut first = Vec::new();
-        if let Some(person) = people.iter().find(|person| person.uid == you) {
-            let home = person
-                .home
-                .to_string_lossy()
-                .trim_end_matches('/')
-                .to_string();
+        for home in homes.chain(env::var_os("HOME").map(PathBuf::from)) {
+            let home = home.to_string_lossy().trim_end_matches('/').to_string();
             if home.len() > 1 {
                 first.push((home, HOME, true, true));
             }
@@ -158,8 +160,7 @@ impl Names {
                 .into_iter()
                 .map(|host| (host, SOURCE, true, false)),
         );
-        let (yours, others): (Vec<_>, Vec<_>) = people.iter().partition(|person| person.uid == you);
-        for person in yours.into_iter().chain(others) {
+        for person in me.iter().chain(&people) {
             let with = if person.uid == you { YOU } else { SOMEONE };
             names.push((person.name.clone(), with, false, false));
             names.push((person.full.clone(), with, false, false));
@@ -190,7 +191,12 @@ impl Names {
         Names {
             names: found,
             starts,
+            you: me.is_some(),
         }
+    }
+
+    pub fn knows_you(&self) -> bool {
+        self.you
     }
 
     fn matched(&self, text: &str, at: usize) -> Option<(usize, &'static str)> {

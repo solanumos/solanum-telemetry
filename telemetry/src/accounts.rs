@@ -1,3 +1,4 @@
+use std::ffi::CStr;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
@@ -34,4 +35,38 @@ pub fn people() -> Vec<Account> {
             })
         })
         .collect()
+}
+
+pub fn account(uid: u32) -> Option<Account> {
+    let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
+    let mut buffer = vec![0u8; 64 << 10];
+    let mut found: *mut libc::passwd = std::ptr::null_mut();
+    let status = unsafe {
+        libc::getpwuid_r(
+            uid,
+            &mut entry,
+            buffer.as_mut_ptr().cast(),
+            buffer.len(),
+            &mut found,
+        )
+    };
+    if status != 0 || found.is_null() {
+        return None;
+    }
+    let text = |field: *const libc::c_char| {
+        if field.is_null() {
+            String::new()
+        } else {
+            unsafe { CStr::from_ptr(field) }
+                .to_string_lossy()
+                .into_owned()
+        }
+    };
+    let gecos = text(entry.pw_gecos);
+    Some(Account {
+        name: text(entry.pw_name),
+        uid,
+        full: gecos.split(',').next().unwrap_or("").trim().to_string(),
+        home: PathBuf::from(text(entry.pw_dir)),
+    })
 }
