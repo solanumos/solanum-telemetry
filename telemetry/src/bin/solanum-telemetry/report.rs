@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{Duration, SystemTime};
@@ -71,6 +72,33 @@ fn top(name: &str) -> String {
         Some((folder, _)) => format!("{folder}/"),
         None => name.to_string(),
     }
+}
+
+fn plain(name: &str) -> String {
+    name.chars()
+        .map(|letter| {
+            if letter.is_ascii_alphanumeric() || "._+-/".contains(letter) {
+                letter
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+fn unique(taken: &mut HashSet<String>, name: String) -> String {
+    let start = name.rfind('/').map_or(0, |slash| slash + 1);
+    let (stem, end) = match name.rfind('.') {
+        Some(at) if at > start => name.split_at(at),
+        _ => (name.as_str(), ""),
+    };
+    let mut tried = name.clone();
+    let mut count = 1;
+    while !taken.insert(tried.clone()) {
+        count += 1;
+        tried = format!("{stem}-{count}{end}");
+    }
+    tried
 }
 
 struct Gathered {
@@ -228,8 +256,10 @@ pub fn run(rest: &[&str]) -> ExitCode {
     let mut parts = gathered.parts;
     if !asked.raw {
         let names = Names::new(unsafe { libc::getuid() }, &gathered.wifi);
+        let mut taken = HashSet::new();
         for part in &mut parts {
             part.text = names.hide(&mask::hide(&part.text));
+            part.name = unique(&mut taken, plain(&names.hide(&part.name)));
         }
     }
     parts.insert(0, Part::new("README.txt", readme(&asked, &gathered.notes)));
