@@ -1,4 +1,5 @@
 mod report;
+mod screen;
 
 use std::env;
 use std::io::{self, Write};
@@ -6,9 +7,9 @@ use std::process::ExitCode;
 
 use serde_json::{Value, json};
 use solanum_common::events::{self, Ending, Events, Kind};
-use solanum_common::log;
 use solanum_common::privilege::{self, DISMISSED, NOT_ALLOWED};
 use solanum_common::words::{self, t};
+use solanum_common::{log, run, tui};
 use solanum_telemetry::folder;
 use solanum_telemetry::settings::Settings;
 use solanum_telemetry::time;
@@ -213,6 +214,24 @@ fn kept(json: bool) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+fn none() -> ExitCode {
+    if env::var_os("WAYLAND_DISPLAY").is_some() {
+        match run::detach("solanum-settings", &["open", "check"]) {
+            Ok(()) => return ExitCode::SUCCESS,
+            Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                eprintln!("{error}");
+                return ExitCode::FAILURE;
+            }
+            Err(_) => {}
+        }
+    }
+    if tui::usable() {
+        return screen::open();
+    }
+    eprintln!("{USAGE}");
+    ExitCode::from(2)
+}
+
 fn main() -> ExitCode {
     log::start("solanum-telemetry");
     words::start("solanum-telemetry");
@@ -223,6 +242,8 @@ fn main() -> ExitCode {
         words.pop();
     }
     match words[..] {
+        [] if !relayed => none(),
+        ["--tui"] => screen::open(),
         ["-h" | "--help"] => {
             println!("{USAGE}");
             ExitCode::SUCCESS
