@@ -1,14 +1,19 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use solanum_common::events::{self, Event, Kind};
 use solanum_common::paths;
 use solanum_common::words::t;
+use solanum_telemetry::gather::{WIFI, safe_name};
 use solanum_telemetry::mask;
 use solanum_telemetry::names::Names;
 use solanum_telemetry::pack::{self, Part};
 use solanum_telemetry::{report, time};
+
+use crate::{helper, why};
+
+const TICK: Duration = Duration::from_millis(100);
 
 type Make = fn(bool) -> String;
 
@@ -54,6 +59,91 @@ fn asked(rest: &[&str]) -> Option<Asked> {
         }
     }
     Some(asked)
+}
+
+fn part_name(name: &str) -> bool {
+    let parts: Vec<&str> = name.split('/').collect();
+    parts.len() <= 2 && parts.iter().all(|part| safe_name(part))
+}
+
+fn top(name: &str) -> String {
+    match name.split_once('/') {
+        Some((folder, _)) => format!("{folder}/"),
+        None => name.to_string(),
+    }
+}
+
+struct Gathered {
+    parts: Vec<Part>,
+    wifi: Vec<String>,
+    notes: Vec<String>,
+}
+
+fn root_parts(asked: &Asked, steps: &Steps, gathered: &mut Gathered) -> Result<(), ExitCode> {
+    let left_out = |why: &str| t("The root-only parts are left out: %s", &[&why]);
+    let scope = if asked.full { "full" } else { "brief" };
+    let mut events = match helper("gather", "report", &[scope]) {
+        Ok(events) => events,
+        Err(error) => {
+            let note = left_out(&error.to_string());
+            steps.say(Kind::Warn, &note);
+            gathered.notes.push(note);
+            return Ok(());
+        }
+    };
+    let mut current: Option<Part> = None;
+    let mut shown = String::new();
+    let mut told = None;
+    let mut passed = false;
+    loop {
+        if !passed && events::stopped() {
+            passed = true;
+            events.stop();
+        }
+        let Some(event) = events.wait(TICK) else {
+            if events.ended() {
+                break;
+            }
+            continue;
+        };
+        match event.kind {
+            Kind::Result if event.text == WIFI => gathered.wifi.extend(event.items),
+            Kind::Rule => {
+                gathered.parts.extend(current.take());
+                if !part_name(&event.text) {
+                    continue;
+                }
+                let next = top(&event.text);
+                if next != shown && !shown.is_empty() {
+                    steps.say(Kind::Ok, &shown);
+                }
+                shown = next;
+                current = Some(Part::new(&event.text, String::new()));
+            }
+            Kind::Text => {
+                if let Some(part) = current.as_mut() {
+                    part.text.push_str(&event.text);
+                    part.text.push('\n');
+                }
+            }
+            Kind::Fail => told = Some(event.text),
+            _ => {}
+        }
+    }
+    gathered.parts.extend(current.take());
+    if !shown.is_empty() {
+        steps.say(Kind::Ok, &shown);
+    }
+    let ending = events.end();
+    if passed {
+        return Err(steps.stopped());
+    }
+    if !ending.ok() {
+        let note = left_out(&told.unwrap_or_else(|| why(&ending)));
+        steps.say(Kind::Skip, &note);
+        gathered.notes.push(note);
+    }
+    Ok(())
 }
 
 fn readme(asked: &Asked, notes: &[String]) -> String {
@@ -115,7 +205,11 @@ pub fn run(rest: &[&str]) -> ExitCode {
         steps.say(Kind::Fail, &t("%s isn't a folder", &[&folder.display()]));
         return ExitCode::FAILURE;
     }
-    let mut parts = Vec::new();
+    let mut gathered = Gathered {
+        parts: Vec::new(),
+        wifi: Vec::new(),
+        notes: Vec::new(),
+    };
     let yours: [(&str, Make); 3] = [
         ("system.txt", |_| report::system()),
         ("desktop.txt", |_| report::desktop()),
@@ -125,16 +219,20 @@ pub fn run(rest: &[&str]) -> ExitCode {
         if events::stopped() {
             return steps.stopped();
         }
-        parts.push(Part::new(name, make(asked.full)));
+        gathered.parts.push(Part::new(name, make(asked.full)));
         steps.say(Kind::Ok, name);
     }
+    if let Err(code) = root_parts(&asked, &steps, &mut gathered) {
+        return code;
+    }
+    let mut parts = gathered.parts;
     if !asked.raw {
-        let names = Names::new(unsafe { libc::getuid() }, &[]);
+        let names = Names::new(unsafe { libc::getuid() }, &gathered.wifi);
         for part in &mut parts {
             part.text = names.hide(&mask::hide(&part.text));
         }
     }
-    parts.insert(0, Part::new("README.txt", readme(&asked, &[])));
+    parts.insert(0, Part::new("README.txt", readme(&asked, &gathered.notes)));
     match pack::pack(&folder, asked.raw, &parts) {
         Ok(path) => {
             let path = path.display().to_string();
