@@ -14,13 +14,14 @@ use solanum_telemetry::notice::{self, Limit};
 
 const APP: &str = "solanum-crashes";
 const DESKTOP: &str = "sway";
-const WAIT: Duration = Duration::from_secs(12 * 60 * 60);
+const SHOWN: u32 = 30;
+const WAIT: Duration = Duration::from_secs(10 * 60);
 const FIELDS: &str = "--output-fields=COREDUMP_PID,COREDUMP_COMM,COREDUMP_EXE,_SYSTEMD_UNIT";
 
 fn tell(bus: &Bus, limit: &Mutex<Limit>, crash: Crash, missed: u32) {
     let notice = Notice::new(APP, &notice::summary(&crash.program), &notice::body(missed))
         .action("default", &t("What happened", &[]))
-        .seconds(0);
+        .seconds(SHOWN);
     match Dunst::new(bus).ask(&notice, WAIT) {
         Ok(Answer::Clicked(key)) if key == "default" => {
             if let Err(error) = run::detach("solanum-settings", &["open", "check"]) {
