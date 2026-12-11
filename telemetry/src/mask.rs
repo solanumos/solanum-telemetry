@@ -30,8 +30,11 @@ static INET6: LazyLock<Regex> = LazyLock::new(|| {
 });
 static INET4: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"(?:^|[^\w.])((?:[0-9]{1,3}\.){3}[0-9]{1,3})"));
-static HARDWARE: LazyLock<Regex> =
-    LazyLock::new(|| pattern(r"(?i)\b([0-9a-f]{2}(?::[0-9a-f]{2}){2})(?::[0-9a-f]{2}){3}\b"));
+static HARDWARE: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(
+        r"(?i)\b([0-9a-f]{2}(?::[0-9a-f]{2}){2}:)[0-9a-f]{2}(?::[0-9a-f]{2}){16}\b|\b([0-9a-f]{2}(?::[0-9a-f]{2}){2}:)[0-9a-f]{2}(?::[0-9a-f]{2}){10}\b|\b([0-9a-f]{2}(?::[0-9a-f]{2}){2}:)[0-9a-f]{2}(?::[0-9a-f]{2}){4}\b|\b([0-9a-f]{2}(?::[0-9a-f]{2}){2}:)[0-9a-f]{2}(?::[0-9a-f]{2}){2}\b",
+    )
+});
 
 fn pattern(text: &str) -> Regex {
     Regex::new(text).expect("the pattern is fixed")
@@ -135,7 +138,10 @@ pub fn details(text: &str) -> String {
 
 pub fn hardware(text: &str) -> String {
     HARDWARE
-        .replace_all(text, format!("${{1}}:{HIDDEN}"))
+        .replace_all(text, |found: &Captures| {
+            let kept = found.iter().skip(1).flatten().next();
+            format!("{}{HIDDEN}", kept.map_or("", |kept| kept.as_str()))
+        })
         .into_owned()
 }
 
@@ -172,5 +178,5 @@ pub fn tokens(text: &str) -> String {
 
 pub fn hide(text: &str) -> String {
     let text = tokens(&credentials(&log::redact(text)));
-    hardware(&ipv4(&ipv6(&details(&text))))
+    ipv4(&ipv6(&hardware(&details(&text))))
 }
