@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::time::SystemTime;
 
 use solanum_common::events::{self, Event, Kind};
 use solanum_common::paths;
@@ -7,7 +8,7 @@ use solanum_common::words::t;
 use solanum_telemetry::mask;
 use solanum_telemetry::names::Names;
 use solanum_telemetry::pack::{self, Part};
-use solanum_telemetry::report;
+use solanum_telemetry::{report, time};
 
 type Make = fn(bool) -> String;
 
@@ -55,6 +56,52 @@ fn asked(rest: &[&str]) -> Option<Asked> {
     Some(asked)
 }
 
+fn readme(asked: &Asked, notes: &[String]) -> String {
+    let first = if asked.raw {
+        t(
+            "RAW: nothing in this report is masked. It holds addresses, names, titles and serial numbers. Don't post it.",
+            &[],
+        )
+    } else {
+        t(
+            "Read it before you post it: the masks hide addresses, titles, serial numbers and the names they know, but the logs can still hold other accounts' names, file names and other private details.",
+            &[],
+        )
+    };
+    let made = time::local(SystemTime::now());
+    let mut text = format!("{first}\n\n");
+    text.push_str(&t(
+        "A report from solanum-telemetry, made %s. Nothing was sent: this zip is yours to read and to send yourself.",
+        &[&made],
+    ));
+    text.push_str("\n\n");
+    text.push_str(&t("What's in it:", &[]));
+    text.push('\n');
+    let rows = [
+        ("system.txt", "the system, its packages and its hardware"),
+        (
+            "desktop.txt",
+            "Sway's windows by program, its outputs and inputs, your units, the bar's log and Sway's log",
+        ),
+        ("your-journal.txt", "your journal"),
+        ("apt.txt", "what apt and dpkg did"),
+        ("journal.txt", "the system's journal"),
+        ("solanum.txt", "what Solanum's own programs said"),
+        (
+            "crash-logs/",
+            "each start's kernel errors and failed services, each crash and each login's Sway log",
+        ),
+        ("install/", "the installer's logs"),
+    ];
+    for (name, what) in rows {
+        text.push_str(&format!("  {name:<18} {}\n", t(what, &[])));
+    }
+    for note in notes {
+        text.push_str(&format!("\n{note}\n"));
+    }
+    text
+}
+
 pub fn run(rest: &[&str]) -> ExitCode {
     let Some(asked) = asked(rest) else {
         eprintln!("usage: solanum-telemetry report [--full] [--raw] [--to FOLDER] [--events]");
@@ -87,6 +134,7 @@ pub fn run(rest: &[&str]) -> ExitCode {
             part.text = names.hide(&mask::hide(&part.text));
         }
     }
+    parts.insert(0, Part::new("README.txt", readme(&asked, &[])));
     match pack::pack(&folder, asked.raw, &parts) {
         Ok(path) => {
             let path = path.display().to_string();
