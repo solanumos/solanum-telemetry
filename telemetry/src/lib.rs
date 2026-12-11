@@ -3,6 +3,8 @@ pub mod crash;
 pub mod dumps;
 pub mod folder;
 pub mod journal;
+pub mod sessions;
 pub mod settings;
 pub mod starts;
+pub mod tail;
 pub mod time;
