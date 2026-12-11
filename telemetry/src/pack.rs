@@ -4,6 +4,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use zip::result::ZipError;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipWriter};
 
@@ -76,6 +77,13 @@ fn stamp(now: SystemTime) -> DateTime {
     .unwrap_or_default()
 }
 
+fn cause(error: ZipError) -> io::Error {
+    match error {
+        ZipError::Io(error) => error,
+        other => io::Error::other(other),
+    }
+}
+
 fn write(file: File, parts: &[Part], now: SystemTime) -> io::Result<()> {
     let options = SimpleFileOptions::default()
         .compression_method(CompressionMethod::Deflated)
@@ -86,11 +94,10 @@ fn write(file: File, parts: &[Part], now: SystemTime) -> io::Result<()> {
         zip.set_comment(first.text.lines().next().unwrap_or(""));
     }
     for part in parts {
-        zip.start_file(part.name.as_str(), options)
-            .map_err(io::Error::other)?;
+        zip.start_file(part.name.as_str(), options).map_err(cause)?;
         zip.write_all(part.text.as_bytes())?;
     }
-    let mut file = zip.finish().map_err(io::Error::other)?;
+    let mut file = zip.finish().map_err(cause)?;
     file.flush()?;
     file.sync_all()
 }
