@@ -12,6 +12,11 @@ static DETAILS: LazyLock<Regex> = LazyLock::new(|| {
         r#"(?m)^(.*?(?i:serial(?:[ _-]?(?:number|no))?)"?\s*[:=]|\s*(?i:description):|.*?(?i:title)"?(?:\s*[:=]|\s+(?:to|changed)\b)).*$"#,
     )
 });
+static CREDENTIALS: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(
+        r#"(?i)(token|api[_-]?key|access[_-]?key|private[_-]?key|session[_-]?id|authorization|cookie|credentials?|auth)["']?\s*[:=]|\b(bearer)\s"#,
+    )
+});
 static INET6: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"(?i)\b[0-9a-f]{1,4}(?::[0-9a-f]{0,4}){2,7}"));
 static INET4: LazyLock<Regex> =
@@ -105,6 +110,27 @@ pub fn hardware(text: &str) -> String {
         .into_owned()
 }
 
+pub fn credentials(text: &str) -> String {
+    let mut hidden = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        let Some(found) = CREDENTIALS.captures(line) else {
+            hidden.push_str(line);
+            continue;
+        };
+        let end = found
+            .get(1)
+            .or_else(|| found.get(2))
+            .map_or(0, |word| word.end());
+        hidden.push_str(&line[..end]);
+        hidden.push(' ');
+        hidden.push_str(HIDDEN);
+        if line.ends_with('\n') {
+            hidden.push('\n');
+        }
+    }
+    hidden
+}
+
 pub fn hide(text: &str) -> String {
-    hardware(&ipv4(&ipv6(&details(&log::redact(text)))))
+    hardware(&ipv4(&ipv6(&details(&credentials(&log::redact(text))))))
 }
