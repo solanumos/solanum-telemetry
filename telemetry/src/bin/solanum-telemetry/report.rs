@@ -154,7 +154,7 @@ fn readme(asked: &Asked, notes: &[String]) -> String {
         )
     } else {
         t(
-            "Read it before you post it: the masks hide addresses, titles, serial numbers and the names they know, but the logs can still hold other accounts' names, file names and other private details.",
+            "Read it before you post it: the masks hide addresses, titles, serial numbers, the names they know and the passwords and tokens they know the shape of, but the logs can still hold other accounts' names, file names, passwords and tokens a program printed, and other private details.",
             &[],
         )
     };
@@ -245,7 +245,7 @@ pub fn run(rest: &[&str]) -> ExitCode {
                 t("Nothing in it is masked. Don't post it.", &[])
             } else {
                 t(
-                    "Read it before you post it: the logs can still hold other accounts' names, file names and other private details.",
+                    "Read it before you post it: the logs can still hold other accounts' names, file names, passwords and tokens a program printed, and other private details.",
                     &[],
                 )
             };
