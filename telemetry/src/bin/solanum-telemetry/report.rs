@@ -145,6 +145,10 @@ fn root_parts(asked: &Asked, steps: &Steps, gathered: &mut Gathered) -> Result<(
                     }
                 }
             }
+            Kind::Note => {
+                steps.say(Kind::Note, &event.text);
+                gathered.notes.push(event.text);
+            }
             Kind::Fail => told = Some(event.text),
             _ => {}
         }

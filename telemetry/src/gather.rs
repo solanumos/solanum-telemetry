@@ -6,8 +6,9 @@ use std::time::{Duration, SystemTime};
 
 use solanum_common::events::{self, Event, Kind};
 use solanum_common::fs as files;
+use solanum_common::words::t;
 
-use crate::folder::{self, Folder};
+use crate::folder::{self, Folder, Kept};
 use crate::names;
 use crate::tail::{lines, tail};
 use crate::{journal, starts};
@@ -15,6 +16,7 @@ use crate::{journal, starts};
 const RECENT: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const LINE: usize = 8 << 10;
 const BLOCK: usize = 8 << 10;
+pub const CAP: u64 = 50 << 20;
 const TAIL: u64 = 1 << 20;
 const APT: [(&str, &str, usize); 2] = [
     (
@@ -162,17 +164,33 @@ fn ours(full: bool) -> String {
     text
 }
 
+pub fn newest(all: Vec<Kept>, most: u64) -> (Vec<Kept>, Vec<Kept>) {
+    let mut taken = Vec::new();
+    let mut left = Vec::new();
+    let mut total = 0;
+    for one in all.into_iter().rev() {
+        if left.is_empty() && total + one.size <= most {
+            total += one.size;
+            taken.push(one);
+        } else {
+            left.push(one);
+        }
+    }
+    taken.reverse();
+    (taken, left)
+}
+
 fn crash_logs(full: bool, uid: u32) -> io::Result<()> {
     let folder = Folder::open()?;
     let since = SystemTime::now()
         .checked_sub(RECENT)
         .unwrap_or(SystemTime::UNIX_EPOCH);
-    for one in folder.kept() {
+    let all = folder.kept().into_iter();
+    let yours = all.filter(|one| (full || one.when >= since) && folder.yours(&one.name, uid));
+    let (taken, left) = newest(yours.collect(), CAP);
+    for one in taken {
         if events::stopped() {
             break;
-        }
-        if (!full && one.when < since) || !folder.yours(&one.name, uid) {
-            continue;
         }
         if let Ok(data) = folder.read(&one.name) {
             let mut text = String::from_utf8_lossy(&data).into_owned();
@@ -181,6 +199,18 @@ fn crash_logs(full: bool, uid: u32) -> io::Result<()> {
             }
             send_part(&format!("crash-logs/{}", one.name), &text);
         }
+    }
+    if !left.is_empty() {
+        let size = left
+            .iter()
+            .map(|one| one.size)
+            .sum::<u64>()
+            .div_ceil(1 << 20);
+        let note = t(
+            "The oldest crash logs are left out of this report: %d of them, %d MB.",
+            &[&left.len(), &size],
+        );
+        events::send(&Event::new(Kind::Note, &note));
     }
     Ok(())
 }
