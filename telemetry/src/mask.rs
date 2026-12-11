@@ -10,7 +10,7 @@ const HOST: u128 = u64::MAX as u128;
 
 static DETAILS: LazyLock<Regex> = LazyLock::new(|| {
     pattern(
-        r#"(?m)^(.*?(?i:serial(?:[ _-]?(?:number|no))?)"?\s*[:=]|\s*(?i:description):|.*?(?i:title)"?(?:\s*[:=]|\s+(?:to|changed)\b)).*$"#,
+        r#"(?m)^(.*?(?:(?i:serial(?:[ _-]?(?:number|no))?|s/n|wwn|uuid|machine[ _-]?id)"?\s*[:=]|\b(?i:sn|wwn|uuid)\s)|\s*(?i:description):|.*?(?i:title)"?(?:\s*[:=]|\s+(?:to|changed)\b)).*$"#,
     )
 });
 static CREDENTIALS: LazyLock<Regex> = LazyLock::new(|| {
@@ -132,7 +132,9 @@ pub fn ipv4(text: &str) -> String {
 
 pub fn details(text: &str) -> String {
     DETAILS
-        .replace_all(text, format!("${{1}} {HIDDEN}"))
+        .replace_all(text, |found: &Captures| {
+            format!("{} {HIDDEN}", found[1].trim_end())
+        })
         .into_owned()
 }
 
