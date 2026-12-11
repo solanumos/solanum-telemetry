@@ -1,8 +1,20 @@
+use std::ffi::CStr;
+use std::path::Path;
+
+use solanum_common::fs as files;
+
 use crate::accounts;
 use crate::mask::{HIDDEN, PUBLIC, word};
 
 pub const HOME: &str = "~";
-const STAND_INS: [&str; 2] = [HIDDEN, PUBLIC];
+pub const COMPUTER: &str = "(this computer)";
+pub const YOU: &str = "(you)";
+pub const SOMEONE: &str = "(someone else)";
+const STAND_INS: [&str; 5] = [HIDDEN, PUBLIC, COMPUTER, YOU, SOMEONE];
+const GENERIC: &str = "debian solanum localhost user admin root live test guest demo default \
+linux computer laptop desktop pc home dev wifi wlan network internet wireless hotspot router \
+modem android iphone office free public private hidden";
+
 struct Name {
     word: String,
     with: &'static str,
@@ -17,6 +29,11 @@ pub struct Names {
 
 fn lower(letter: char) -> char {
     letter.to_lowercase().next().unwrap_or(letter)
+}
+
+fn telling(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    name.chars().count() > 2 && !GENERIC.split(' ').any(|word| word == lower)
 }
 
 fn same(one: char, other: char) -> bool {
@@ -59,10 +76,28 @@ fn came_after(before: &str, path: bool) -> bool {
         .is_some_and(|last| word(last) || (path && (last == '-' || last == '.')))
 }
 
+fn hostnames() -> Vec<String> {
+    let mut found = Vec::new();
+    if let Ok(text) = files::read_text(Path::new("/etc/hostname"), 4096) {
+        found.push(text.trim().to_string());
+    }
+    let mut buffer = [0 as libc::c_char; 256];
+    if unsafe { libc::gethostname(buffer.as_mut_ptr(), buffer.len() - 1) } == 0 {
+        let host = unsafe { CStr::from_ptr(buffer.as_ptr()) };
+        found.push(host.to_string_lossy().into_owned());
+    }
+    let short: Vec<String> = found
+        .iter()
+        .filter_map(|host| Some(host.split_once('.')?.0.to_string()))
+        .collect();
+    found.extend(short);
+    found
+}
+
 impl Names {
     pub fn new(you: u32) -> Names {
-        let mut found = Vec::new();
         let people = accounts::people();
+        let mut first = Vec::new();
         if let Some(person) = people.iter().find(|person| person.uid == you) {
             let home = person
                 .home
@@ -70,14 +105,38 @@ impl Names {
                 .trim_end_matches('/')
                 .to_string();
             if home.len() > 1 {
+                first.push((home, HOME, true, true));
+            }
+        }
+        let mut names: Vec<(String, &'static str, bool, bool)> = Vec::new();
+        names.extend(
+            hostnames()
+                .into_iter()
+                .map(|host| (host, COMPUTER, false, false)),
+        );
+        let (yours, others): (Vec<_>, Vec<_>) = people.iter().partition(|person| person.uid == you);
+        for person in yours.into_iter().chain(others) {
+            let with = if person.uid == you { YOU } else { SOMEONE };
+            names.push((person.name.clone(), with, false, false));
+            names.push((person.full.clone(), with, false, false));
+            let parts = person.full.split_whitespace();
+            names.extend(parts.map(|part| (part.to_string(), with, false, false)));
+        }
+        let mut found: Vec<Name> = Vec::new();
+        for (word, with, path, exact) in first.into_iter().chain(names) {
+            let known = found
+                .iter()
+                .any(|name| name.word.to_lowercase() == word.to_lowercase());
+            if (exact || telling(&word)) && !known {
                 found.push(Name {
-                    word: home,
-                    with: HOME,
-                    path: true,
-                    exact: true,
+                    word,
+                    with,
+                    path,
+                    exact,
                 });
             }
         }
+        found.sort_by(|one, other| other.word.len().cmp(&one.word.len()));
         let starts = found
             .iter()
             .filter_map(|name| name.word.chars().next().map(lower))
