@@ -3,13 +3,22 @@ use std::process::ExitCode;
 
 use solanum_common::events::{self, Event, Kind};
 use solanum_common::privilege::{Call, Helper};
+use solanum_common::run::Limit;
 use solanum_common::words::{self, t};
 use solanum_telemetry::folder::Folder;
-use solanum_telemetry::{gather, time};
+use solanum_telemetry::settings::Settings;
+use solanum_telemetry::{gather, keep, time};
 
 type Done = Result<(), Box<dyn Error>>;
 
+const UNIT: &str = "solanum-crash-logs.service";
 const NAME: &str = r"[0-9]{8}-[0-9]{6}Z-[A-Za-z0-9.+_-]{1,200}\.(?:txt|log)";
+const DAYS: &str = r"[1-9][0-9]{0,2}|[1-2][0-9]{3}|3[0-5][0-9]{2}|36[0-4][0-9]|3650";
+const SPACE: &str = r"[1-9][0-9]{1,4}|100000";
+
+fn say(kind: Kind, text: &str) {
+    events::send(&Event::new(kind, text));
+}
 
 fn kind(name: &str) -> &'static str {
     if name.ends_with("-start.txt") {
@@ -43,6 +52,79 @@ fn report(call: &Call) -> Done {
     Ok(gather::report(call.args[0] == "full")?)
 }
 
+fn service(verb: &str) {
+    let mut args = vec![verb];
+    if verb == "start" {
+        args.push("--no-block");
+    }
+    args.push(UNIT);
+    let done = Limit::secs(60).english().capture("systemctl", &args);
+    let why = match done {
+        Ok(output) if output.ok() => return,
+        Ok(output) => output.errors().trim().to_string(),
+        Err(error) => error.to_string(),
+    };
+    say(
+        Kind::Warn,
+        &t("systemctl couldn't %s %s: %s", &[&verb, &UNIT, &why]),
+    );
+}
+
+fn change(change: impl FnOnce(&mut Settings)) -> Result<Settings, Box<dyn Error>> {
+    let mut settings = Settings::read();
+    change(&mut settings);
+    settings.save()?;
+    Ok(settings)
+}
+
+fn trimmed(settings: &Settings) -> Done {
+    let folder = Folder::open()?;
+    for problem in keep::trim(&folder, settings) {
+        say(Kind::Warn, &problem);
+    }
+    Ok(())
+}
+
+fn on(_: &Call) -> Done {
+    change(|settings| settings.on = true)?;
+    say(Kind::Ok, &t("Crash logs are kept", &[]));
+    service("start");
+    Ok(())
+}
+
+fn off(_: &Call) -> Done {
+    change(|settings| settings.on = false)?;
+    service("stop");
+    Folder::open()?.forget()?;
+    say(
+        Kind::Ok,
+        &t("Crash logs aren't kept, and the kept ones are gone", &[]),
+    );
+    Ok(())
+}
+
+fn days(call: &Call) -> Done {
+    let days: u64 = call.args[0].parse()?;
+    let settings = change(|settings| settings.days = days)?;
+    trimmed(&settings)?;
+    say(Kind::Ok, &t("Crash logs are kept for %d days", &[&days]));
+    Ok(())
+}
+
+fn space(call: &Call) -> Done {
+    let space: u64 = call.args[0].parse()?;
+    let settings = change(|settings| settings.space = space)?;
+    trimmed(&settings)?;
+    say(Kind::Ok, &t("Crash logs take at most %d MB", &[&space]));
+    Ok(())
+}
+
+fn forget(_: &Call) -> Done {
+    Folder::open()?.forget()?;
+    say(Kind::Ok, &t("The kept crash logs are gone", &[]));
+    Ok(())
+}
+
 fn main() -> ExitCode {
     words::start("solanum-telemetry");
     Helper::new("telemetry")
@@ -63,5 +145,29 @@ fn main() -> ExitCode {
         .action("gather")
         .verb("report", "brief|full", report)
         .action("gather")
+        .verb("on", "", on)
+        .action("keep")
+        .kept()
+        .describe(
+            &t("Change how crash logs are kept", &[]),
+            &t(
+                "An administrator's password is needed to change how crash logs are kept",
+                &[],
+            ),
+        )
+        .verb("off", "", off)
+        .action("keep")
+        .verb("days", DAYS, days)
+        .action("keep")
+        .verb("space", SPACE, space)
+        .action("keep")
+        .verb("forget", "", forget)
+        .describe(
+            &t("Delete the kept crash logs", &[]),
+            &t(
+                "An administrator's password is needed to delete the kept crash logs",
+                &[],
+            ),
+        )
         .serve()
 }
