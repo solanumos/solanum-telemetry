@@ -1,4 +1,5 @@
 use std::ffi::CStr;
+use std::fs;
 use std::path::Path;
 
 use solanum_common::fs as files;
@@ -10,10 +11,14 @@ pub const HOME: &str = "~";
 pub const COMPUTER: &str = "(this computer)";
 pub const YOU: &str = "(you)";
 pub const SOMEONE: &str = "(someone else)";
-const STAND_INS: [&str; 5] = [HIDDEN, PUBLIC, COMPUTER, YOU, SOMEONE];
+pub const SOURCE: &str = "(a package source)";
+pub const WIFI: &str = "(a Wi-Fi network)";
+const STAND_INS: [&str; 7] = [HIDDEN, PUBLIC, COMPUTER, YOU, SOMEONE, SOURCE, WIFI];
 const GENERIC: &str = "debian solanum localhost user admin root live test guest demo default \
 linux computer laptop desktop pc home dev wifi wlan network internet wireless hotspot router \
 modem android iphone office free public private hidden";
+const DEBIAN: [&str; 2] = ["deb.debian.org", "security.debian.org"];
+const MOST: u64 = 1 << 20;
 
 struct Name {
     word: String,
@@ -94,8 +99,42 @@ fn hostnames() -> Vec<String> {
     found
 }
 
+fn host(uri: &str) -> Option<String> {
+    let rest = uri.split_once("://")?.1;
+    let rest = rest.split('/').next()?;
+    let rest = rest.rsplit('@').next()?;
+    let host = rest.split(':').next()?.trim_matches(['[', ']']);
+    (!host.is_empty()).then(|| host.to_lowercase())
+}
+
+fn sources() -> Vec<String> {
+    let mut paths = vec![Path::new("/etc/apt/sources.list").to_path_buf()];
+    if let Ok(entries) = fs::read_dir("/etc/apt/sources.list.d") {
+        paths.extend(entries.flatten().map(|entry| entry.path()));
+    }
+    let mut found = Vec::new();
+    for path in paths {
+        let Ok(text) = files::read_text(&path, MOST) else {
+            continue;
+        };
+        for line in text.lines() {
+            let line = line.trim();
+            let words: Vec<&str> = if let Some(uris) = line.strip_prefix("URIs:") {
+                uris.split_whitespace().collect()
+            } else if line.starts_with("deb") {
+                line.split_whitespace().collect()
+            } else {
+                Vec::new()
+            };
+            found.extend(words.into_iter().filter_map(host));
+        }
+    }
+    found.retain(|host| !DEBIAN.contains(&host.as_str()));
+    found
+}
+
 impl Names {
-    pub fn new(you: u32) -> Names {
+    pub fn new(you: u32, wifi: &[String]) -> Names {
         let people = accounts::people();
         let mut first = Vec::new();
         if let Some(person) = people.iter().find(|person| person.uid == you) {
@@ -114,6 +153,11 @@ impl Names {
                 .into_iter()
                 .map(|host| (host, COMPUTER, false, false)),
         );
+        names.extend(
+            sources()
+                .into_iter()
+                .map(|host| (host, SOURCE, true, false)),
+        );
         let (yours, others): (Vec<_>, Vec<_>) = people.iter().partition(|person| person.uid == you);
         for person in yours.into_iter().chain(others) {
             let with = if person.uid == you { YOU } else { SOMEONE };
@@ -122,6 +166,7 @@ impl Names {
             let parts = person.full.split_whitespace();
             names.extend(parts.map(|part| (part.to_string(), with, false, false)));
         }
+        names.extend(wifi.iter().map(|name| (name.clone(), WIFI, false, false)));
         let mut found: Vec<Name> = Vec::new();
         for (word, with, path, exact) in first.into_iter().chain(names) {
             let known = found
@@ -188,5 +233,40 @@ impl Names {
         }
         out.push_str(&text[last..]);
         out
+    }
+}
+
+pub fn wifi_names(text: &str) -> Vec<String> {
+    let (mut id, mut ssid, mut wifi) = (String::new(), String::new(), false);
+    for line in text.lines() {
+        let Some((key, value)) = line.trim().split_once('=') else {
+            continue;
+        };
+        match key.trim() {
+            "id" => id = unescape(value),
+            "type" => wifi = matches!(value.trim(), "wifi" | "802-11-wireless"),
+            "ssid" => ssid = ssid_text(value),
+            _ => {}
+        }
+    }
+    if wifi { vec![ssid, id] } else { Vec::new() }
+}
+
+fn unescape(value: &str) -> String {
+    value
+        .replace("\\s", " ")
+        .replace("\\t", "\t")
+        .replace("\\\\", "\\")
+}
+
+fn ssid_text(value: &str) -> String {
+    let parts: Option<Vec<u8>> = value
+        .trim_end_matches(';')
+        .split(';')
+        .map(|part| part.parse::<u8>().ok())
+        .collect();
+    match parts {
+        Some(bytes) if value.contains(';') => String::from_utf8_lossy(&bytes).into_owned(),
+        _ => unescape(value),
     }
 }
