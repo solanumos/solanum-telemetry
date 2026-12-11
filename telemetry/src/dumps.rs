@@ -104,6 +104,33 @@ fn often(seen: &[Seen], program: &str, uid: Option<u32>, when: SystemTime) -> bo
     count >= HOURLY
 }
 
+fn keep_one(
+    folder: &Folder,
+    entry: &Entry,
+    floor: SystemTime,
+    seen: &mut Vec<Seen>,
+) -> Result<(), String> {
+    let Some(crash) = crash::crash(entry) else {
+        return Ok(());
+    };
+    let Ok(micros) = journal::field(entry, "__REALTIME_TIMESTAMP").parse::<i64>() else {
+        return Ok(());
+    };
+    let when = time::from_micros(micros);
+    let stamp = time::stamp(when);
+    let program = safe(&crash.program);
+    let name = format!("{stamp}-crash-{program}-{}.txt", crash.pid);
+    let uid = journal::field(entry, "COREDUMP_UID").parse().ok();
+    if when < floor || folder.has(&name) || often(seen, &program, uid, when) {
+        return Ok(());
+    }
+    folder
+        .write(&name, summary(&crash, entry, when).as_bytes(), when)
+        .map_err(|error| format!("{name}: {error}"))?;
+    seen.push(Seen { program, uid, when });
+    Ok(())
+}
+
 pub fn keep(folder: &Folder, floor: SystemTime) -> Vec<String> {
     let from = match folder.cursor() {
         Some(cursor) => format!("--after-cursor={cursor}"),
@@ -118,27 +145,13 @@ pub fn keep(folder: &Folder, floor: SystemTime) -> Vec<String> {
     let mut seen = seen(folder);
     let mut last = None;
     for entry in read.entries() {
+        if let Err(problem) = keep_one(folder, &entry, floor, &mut seen) {
+            problems.push(problem);
+            break;
+        }
         let at = journal::field(&entry, "__CURSOR");
         if cursor(&at) {
             last = Some(at);
-        }
-        let Some(crash) = crash::crash(&entry) else {
-            continue;
-        };
-        let Ok(micros) = journal::field(&entry, "__REALTIME_TIMESTAMP").parse::<i64>() else {
-            continue;
-        };
-        let when = time::from_micros(micros);
-        let stamp = time::stamp(when);
-        let program = safe(&crash.program);
-        let name = format!("{stamp}-crash-{program}-{}.txt", crash.pid);
-        let uid = journal::field(&entry, "COREDUMP_UID").parse().ok();
-        if when < floor || folder.has(&name) || often(&seen, &program, uid, when) {
-            continue;
-        }
-        seen.push(Seen { program, uid, when });
-        if let Err(error) = folder.write(&name, summary(&crash, &entry, when).as_bytes(), when) {
-            problems.push(format!("{name}: {error}"));
         }
     }
     if let Some(last) = last {
