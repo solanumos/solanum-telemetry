@@ -1,0 +1,110 @@
+use std::net::{Ipv4Addr, Ipv6Addr};
+use std::sync::LazyLock;
+
+use regex::{Captures, Regex};
+use solanum_common::log;
+
+pub const HIDDEN: &str = "(hidden)";
+pub const PUBLIC: &str = "(public)";
+
+static DETAILS: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(
+        r#"(?m)^(.*?(?i:serial(?:[ _-]?(?:number|no))?)"?\s*[:=]|\s*(?i:description):|.*?(?i:title)"?(?:\s*[:=]|\s+(?:to|changed)\b)).*$"#,
+    )
+});
+static INET6: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"(?i)\b[0-9a-f]{1,4}(?::[0-9a-f]{0,4}){2,7}"));
+static INET4: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"(?:^|[^\w.-])((?:[0-9]{1,3}\.){3}[0-9]{1,3})"));
+static HARDWARE: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"(?i)\b([0-9a-f]{2}(?::[0-9a-f]{2}){2})(?::[0-9a-f]{2}){3}\b"));
+
+fn pattern(text: &str) -> Regex {
+    Regex::new(text).expect("the pattern is fixed")
+}
+
+pub fn word(letter: char) -> bool {
+    letter.is_alphanumeric() || letter == '_'
+}
+
+fn public4(address: Ipv4Addr) -> bool {
+    !(address.is_unspecified()
+        || address.is_loopback()
+        || address.is_multicast()
+        || address.is_link_local()
+        || address.is_broadcast()
+        || address.is_private())
+}
+
+fn public6(address: Ipv6Addr) -> bool {
+    if let Some(mapped) = address.to_ipv4_mapped() {
+        return public4(mapped);
+    }
+    !(address.is_unspecified()
+        || address.is_loopback()
+        || address.is_multicast()
+        || address.is_unicast_link_local()
+        || address.is_unique_local())
+}
+
+fn version_goes_on(rest: &str) -> bool {
+    let mut letters = rest.chars();
+    match letters.next() {
+        Some('.') => letters.next().is_some_and(|next| next.is_ascii_digit()),
+        Some(next) => word(next) || "-~+".contains(next),
+        None => false,
+    }
+}
+
+pub fn ipv6(text: &str) -> String {
+    INET6
+        .replace_all(text, |found: &Captures| {
+            let whole = found.get(0).map_or("", |whole| whole.as_str());
+            let end = found.get(0).map_or(0, |whole| whole.end());
+            if text[end..].chars().next().is_some_and(word) {
+                return whole.to_string();
+            }
+            for candidate in [whole, whole.trim_end_matches(':')] {
+                if candidate.parse::<Ipv6Addr>().is_ok_and(public6) {
+                    return format!("{PUBLIC}{}", &whole[candidate.len()..]);
+                }
+            }
+            whole.to_string()
+        })
+        .into_owned()
+}
+
+pub fn ipv4(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut last = 0;
+    for found in INET4.captures_iter(text) {
+        let Some(address) = found.get(1) else {
+            continue;
+        };
+        let public = address.as_str().parse::<Ipv4Addr>().is_ok_and(public4);
+        if !public || version_goes_on(&text[address.end()..]) {
+            continue;
+        }
+        out.push_str(&text[last..address.start()]);
+        out.push_str(PUBLIC);
+        last = address.end();
+    }
+    out.push_str(&text[last..]);
+    out
+}
+
+pub fn details(text: &str) -> String {
+    DETAILS
+        .replace_all(text, format!("${{1}} {HIDDEN}"))
+        .into_owned()
+}
+
+pub fn hardware(text: &str) -> String {
+    HARDWARE
+        .replace_all(text, format!("${{1}}:{HIDDEN}"))
+        .into_owned()
+}
+
+pub fn hide(text: &str) -> String {
+    hardware(&ipv4(&ipv6(&details(&log::redact(text)))))
+}
