@@ -179,7 +179,7 @@ fn readme(asked: &Asked, notes: &[String]) -> String {
         ("solanum.txt", "what Solanum's own programs said"),
         (
             "crash-logs/",
-            "each start's kernel errors and failed services, each crash and each login's Sway log",
+            "each start's kernel errors and failed services, your crashes and your logins' Sway logs",
         ),
         ("install/", "the installer's logs"),
     ];

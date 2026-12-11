@@ -11,6 +11,7 @@ use crate::time;
 const KERNEL_LINES: &str = "--lines=2000";
 const UNIT_LINES: &str = "--lines=30";
 const MOST_UNITS: usize = 20;
+const FAILED: &str = "==== Services that failed";
 
 pub struct Boot {
     pub id: String,
@@ -119,9 +120,32 @@ fn start(boot: &Boot) -> String {
         "--no-hostname",
     ];
     text.push_str(&journal::read(&errors).said());
-    text.push_str("\n==== Services that failed\n\n");
+    let _ = write!(text, "\n{FAILED}\n\n");
     text.push_str(&failed(&id));
     text
+}
+
+fn owner(header: &str) -> Option<u32> {
+    let (_, rest) = header.split_once(" (user ")?;
+    rest.split_once("): ")?.0.parse().ok()
+}
+
+pub fn for_account(text: &str, uid: u32) -> String {
+    let mut kept = String::with_capacity(text.len());
+    let (mut failures, mut hiding) = (false, false);
+    for line in text.split_inclusive('\n') {
+        let bare = line.trim_end_matches('\n');
+        if bare.starts_with("==== ") {
+            failures = bare == FAILED;
+            hiding = false;
+        } else if failures && !bare.starts_with(' ') {
+            hiding = owner(bare).is_some_and(|owner| owner != uid);
+        } else if hiding {
+            continue;
+        }
+        kept.push_str(line);
+    }
+    kept
 }
 
 fn failed(id: &str) -> String {

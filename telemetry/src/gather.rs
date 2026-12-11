@@ -7,10 +7,10 @@ use std::time::{Duration, SystemTime};
 use solanum_common::events::{self, Event, Kind};
 use solanum_common::fs as files;
 
-use crate::folder::Folder;
-use crate::journal;
+use crate::folder::{self, Folder};
 use crate::names;
 use crate::tail::{lines, tail};
+use crate::{journal, starts};
 
 const RECENT: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const LINE: usize = 8 << 10;
@@ -149,7 +149,7 @@ fn ours(full: bool) -> String {
     text
 }
 
-fn crash_logs(full: bool) -> io::Result<()> {
+fn crash_logs(full: bool, uid: u32) -> io::Result<()> {
     let folder = Folder::open()?;
     let since = SystemTime::now()
         .checked_sub(RECENT)
@@ -158,12 +158,15 @@ fn crash_logs(full: bool) -> io::Result<()> {
         if events::stopped() {
             break;
         }
-        if !full && one.when < since {
+        if (!full && one.when < since) || !folder.yours(&one.name, uid) {
             continue;
         }
         if let Ok(data) = folder.read(&one.name) {
-            let name = format!("crash-logs/{}", one.name);
-            send_part(&name, &String::from_utf8_lossy(&data));
+            let mut text = String::from_utf8_lossy(&data).into_owned();
+            if folder::kind(&one.name) == "start" {
+                text = starts::for_account(&text, uid);
+            }
+            send_part(&format!("crash-logs/{}", one.name), &text);
         }
     }
     Ok(())
@@ -194,7 +197,7 @@ fn install() {
     }
 }
 
-pub fn report(full: bool) -> io::Result<()> {
+pub fn report(full: bool, uid: u32) -> io::Result<()> {
     let names = wifi();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     events::send(&Event::new(Kind::Result, WIFI).with(&names));
@@ -209,7 +212,7 @@ pub fn report(full: bool) -> io::Result<()> {
         }
         send_part(name, &gather(full));
     }
-    crash_logs(full)?;
+    crash_logs(full, uid)?;
     install();
     Ok(())
 }

@@ -37,7 +37,7 @@ fn show(call: &Call) -> Done {
 }
 
 fn report(call: &Call) -> Done {
-    Ok(gather::report(call.args[0] == "full")?)
+    Ok(gather::report(call.args[0] == "full", call.caller.uid)?)
 }
 
 fn service(verb: &str) {
