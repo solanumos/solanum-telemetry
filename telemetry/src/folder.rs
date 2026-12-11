@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fs::{self, File, FileTimes, OpenOptions};
 use std::io::{self, Read};
 use std::os::fd::AsRawFd;
@@ -14,6 +15,7 @@ const MODE: u32 = 0o700;
 const FILE_MODE: u32 = 0o600;
 const MOST: u64 = 64 << 20;
 const HEAD: u64 = 4 << 10;
+const SHARES: u64 = 4;
 
 #[derive(Clone, Debug)]
 pub struct Kept {
@@ -186,19 +188,58 @@ impl Folder {
         kind(name) == "start" || self.owner(name) == Some(uid)
     }
 
+    fn remove(&self, one: &Kept, problems: &mut Vec<io::Error>) {
+        if let Err(error) = fs::remove_file(self.path(&one.name)) {
+            problems.push(error);
+        }
+    }
+
     pub fn trim(&self, oldest: Option<SystemTime>, space: u64) -> Vec<io::Error> {
-        let all = self.kept();
-        let mut total: u64 = all.iter().map(|one| one.size).sum();
         let mut problems = Vec::new();
-        for one in all {
-            let stale = oldest.is_some_and(|oldest| one.when < oldest);
-            if !stale && total <= space {
+        let mut left = Vec::new();
+        for one in self.kept() {
+            if oldest.is_some_and(|oldest| one.when < oldest) {
+                self.remove(&one, &mut problems);
+            } else {
+                left.push(one);
+            }
+        }
+        let mut total: u64 = left.iter().map(|one| one.size).sum();
+        let starts: Vec<bool> = left.iter().map(|one| kind(&one.name) == "start").collect();
+        let owners: Vec<Option<u32>> = left.iter().map(|one| self.owner(&one.name)).collect();
+        let mut used: HashMap<Option<u32>, u64> = HashMap::new();
+        for at in (0..left.len()).filter(|at| !starts[*at]) {
+            *used.entry(owners[at]).or_default() += left[at].size;
+        }
+        let share = space / SHARES;
+        let mut gone = vec![false; left.len()];
+        while total > space {
+            let most = used.iter().filter(|(_, size)| **size > share);
+            let Some((&owner, _)) = most.max_by_key(|(_, size)| **size) else {
                 break;
+            };
+            let Some(at) =
+                (0..left.len()).find(|at| !gone[*at] && !starts[*at] && owners[*at] == owner)
+            else {
+                break;
+            };
+            self.remove(&left[at], &mut problems);
+            gone[at] = true;
+            total = total.saturating_sub(left[at].size);
+            used.entry(owner)
+                .and_modify(|size| *size = size.saturating_sub(left[at].size));
+        }
+        for start in [false, true] {
+            for at in 0..left.len() {
+                if total <= space {
+                    break;
+                }
+                if !gone[at] && starts[at] == start {
+                    self.remove(&left[at], &mut problems);
+                    gone[at] = true;
+                    total = total.saturating_sub(left[at].size);
+                }
             }
-            if let Err(error) = fs::remove_file(self.path(&one.name)) {
-                problems.push(error);
-            }
-            total = total.saturating_sub(one.size);
         }
         problems
     }
