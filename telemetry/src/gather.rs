@@ -2,8 +2,10 @@ use std::fmt::Write as _;
 use std::fs;
 use std::io;
 use std::path::Path;
+use std::sync::LazyLock;
 use std::time::{Duration, SystemTime};
 
+use regex::Regex;
 use solanum_common::events::{self, Event, Kind};
 use solanum_common::fs as files;
 use solanum_common::words::t;
@@ -33,7 +35,14 @@ const BLUETOOTH: &str = "/var/lib/bluetooth";
 pub const WIFI: &str = "wifi";
 pub const DEVICES: &str = "devices";
 
-type Gather = fn(bool) -> String;
+type Gather = fn(bool, u32) -> String;
+
+static CRASHED: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^(.*?\bsystemd-coredump(?:\[[0-9]+\])?: Process [0-9]+ )\((.*)\) of user ([0-9]+)( .*)$",
+    )
+    .expect("the pattern is fixed")
+});
 
 fn cut(line: &str) -> &str {
     if line.len() <= LINE {
@@ -115,7 +124,31 @@ fn devices() -> Vec<String> {
         .collect()
 }
 
-fn apt(_: bool) -> String {
+fn others_crashes(text: &str, uid: u32) -> String {
+    let mut kept = String::with_capacity(text.len());
+    let mut hiding = false;
+    for line in text.split_inclusive('\n') {
+        if hiding && line.starts_with(char::is_whitespace) {
+            continue;
+        }
+        hiding = false;
+        let bare = line.trim_end_matches('\n');
+        match CRASHED.captures(bare) {
+            Some(found) if found[3].parse::<u32>().ok() != Some(uid) => {
+                let (head, owner, rest) = (&found[1], &found[3], &found[4]);
+                let _ = writeln!(
+                    kept,
+                    "{head}(another account's program) of user {owner}{rest}"
+                );
+                hiding = true;
+            }
+            _ => kept.push_str(line),
+        }
+    }
+    kept
+}
+
+fn apt(_: bool, _: u32) -> String {
     let mut text = String::new();
     for (title, path, count) in APT {
         heading(
@@ -144,7 +177,7 @@ fn boots(full: bool) -> &'static [(&'static str, &'static str)] {
     }
 }
 
-fn system(full: bool) -> String {
+fn system(full: bool, uid: u32) -> String {
     let mut text = String::new();
     let (priority, count) = if full {
         ("--priority=debug", "--lines=30000")
@@ -161,12 +194,12 @@ fn system(full: bool) -> String {
             "--output=short-iso",
             "--no-hostname",
         ];
-        text.push_str(&journal::read(&args).said());
+        text.push_str(&others_crashes(&journal::read(&args).said(), uid));
     }
     text
 }
 
-fn ours(full: bool) -> String {
+fn ours(full: bool, _: u32) -> String {
     let found = journal::read(&["--system", "--field=SYSLOG_IDENTIFIER"]);
     let mut matches: Vec<String> = found
         .text
@@ -283,7 +316,7 @@ pub fn report(full: bool, uid: u32) -> io::Result<()> {
         if events::stopped() {
             return Ok(());
         }
-        send_part(name, &gather(full));
+        send_part(name, &gather(full, uid));
     }
     crash_logs(full, uid)?;
     install();
