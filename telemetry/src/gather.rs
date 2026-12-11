@@ -1,12 +1,18 @@
 use std::fmt::Write as _;
+use std::fs;
 use std::io;
 use std::path::Path;
+use std::time::{Duration, SystemTime};
 
 use solanum_common::events::{self, Event, Kind};
+use solanum_common::fs as files;
 
+use crate::folder::Folder;
 use crate::journal;
+use crate::names;
 use crate::tail::{lines, tail};
 
+const RECENT: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const LINE: usize = 8 << 10;
 const TAIL: u64 = 1 << 20;
 const APT: [(&str, &str, usize); 2] = [
@@ -17,6 +23,10 @@ const APT: [(&str, &str, usize); 2] = [
     ),
     ("What dpkg said", "/var/log/apt/term.log", 400),
 ];
+const INSTALL: &str = "/var/log/solanum/install";
+const MOST_INSTALL: usize = 20;
+const CONNECTIONS: &str = "/etc/NetworkManager/system-connections";
+pub const WIFI: &str = "wifi";
 
 type Gather = fn(bool) -> String;
 
@@ -48,6 +58,19 @@ pub fn safe_name(name: &str) -> bool {
 
 fn heading(text: &mut String, title: &str) {
     let _ = write!(text, "\n==== {title}\n\n");
+}
+
+fn wifi() -> Vec<String> {
+    let Ok(entries) = fs::read_dir(CONNECTIONS) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+        .filter_map(|entry| files::read_text(&entry.path(), TAIL).ok())
+        .flat_map(|text| names::wifi_names(&text))
+        .filter(|name| !name.trim().is_empty())
+        .collect()
 }
 
 fn apt(_: bool) -> String {
@@ -126,7 +149,55 @@ fn ours(full: bool) -> String {
     text
 }
 
+fn crash_logs(full: bool) -> io::Result<()> {
+    let folder = Folder::open()?;
+    let since = SystemTime::now()
+        .checked_sub(RECENT)
+        .unwrap_or(SystemTime::UNIX_EPOCH);
+    for one in folder.kept() {
+        if events::stopped() {
+            break;
+        }
+        if !full && one.when < since {
+            continue;
+        }
+        if let Ok(data) = folder.read(&one.name) {
+            let name = format!("crash-logs/{}", one.name);
+            send_part(&name, &String::from_utf8_lossy(&data));
+        }
+    }
+    Ok(())
+}
+
+fn install() {
+    let Ok(entries) = fs::read_dir(INSTALL) else {
+        return;
+    };
+    let mut found: Vec<(SystemTime, String)> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            let info = entry.metadata().ok()?;
+            let when = info.modified().ok()?;
+            (safe_name(&name) && info.file_type().is_file()).then_some((when, name))
+        })
+        .collect();
+    found.sort_by(|one, other| other.cmp(one));
+    for (_, name) in found.into_iter().take(MOST_INSTALL) {
+        if events::stopped() {
+            break;
+        }
+        if let Ok(found) = tail(&Path::new(INSTALL).join(&name), None, TAIL) {
+            let text = String::from_utf8_lossy(&found.data);
+            send_part(&format!("install/{name}"), &text);
+        }
+    }
+}
+
 pub fn report(full: bool) -> io::Result<()> {
+    let names = wifi();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    events::send(&Event::new(Kind::Result, WIFI).with(&names));
     let parts: [(&str, Gather); 3] = [
         ("apt.txt", apt),
         ("journal.txt", system),
@@ -138,5 +209,7 @@ pub fn report(full: bool) -> io::Result<()> {
         }
         send_part(name, &gather(full));
     }
+    crash_logs(full)?;
+    install();
     Ok(())
 }
