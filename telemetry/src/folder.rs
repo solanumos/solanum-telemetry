@@ -8,6 +8,7 @@ use std::time::SystemTime;
 use solanum_common::fs as files;
 
 pub const FOLDER: &str = "/var/log/solanum/crash-logs";
+const CURSOR: &str = ".crashes-cursor";
 const MODE: u32 = 0o700;
 const FILE_MODE: u32 = 0o600;
 const MOST: u64 = 64 << 20;
@@ -138,5 +139,19 @@ impl Folder {
             ));
         }
         files::read(&self.path(name), MOST)
+    }
+
+    pub fn cursor(&self) -> Option<String> {
+        let text = files::read_text(&self.path(CURSOR), 4096).ok()?;
+        let cursor = text.trim();
+        crate::dumps::cursor(cursor).then(|| cursor.to_string())
+    }
+
+    pub fn set_cursor(&self, cursor: &str) -> io::Result<()> {
+        files::install(
+            &self.path(CURSOR),
+            format!("{cursor}\n").as_bytes(),
+            FILE_MODE,
+        )
     }
 }
