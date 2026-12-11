@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime};
 use solanum_common::events::{self, Event, Kind};
 use solanum_common::paths;
 use solanum_common::words::t;
-use solanum_telemetry::gather::{WIFI, safe_name};
+use solanum_telemetry::gather::{DEVICES, WIFI, safe_name};
 use solanum_telemetry::mask;
 use solanum_telemetry::names::Names;
 use solanum_telemetry::pack::{self, Part};
@@ -97,6 +97,7 @@ fn unique(taken: &mut HashSet<String>, name: String) -> String {
 struct Gathered {
     parts: Vec<Part>,
     wifi: Vec<String>,
+    devices: Vec<String>,
     notes: Vec<String>,
 }
 
@@ -130,6 +131,7 @@ fn root_parts(asked: &Asked, steps: &Steps, gathered: &mut Gathered) -> Result<(
         };
         match event.kind {
             Kind::Result if event.text == WIFI => gathered.wifi.extend(event.items),
+            Kind::Result if event.text == DEVICES => gathered.devices.extend(event.items),
             Kind::Rule => {
                 if let Some(part) = current.take() {
                     steps.say(Kind::Ok, &part.name);
@@ -240,6 +242,7 @@ pub fn run(rest: &[&str]) -> ExitCode {
     let mut gathered = Gathered {
         parts: Vec::new(),
         wifi: Vec::new(),
+        devices: Vec::new(),
         notes: Vec::new(),
     };
     let yours: [(&str, Make); 3] = [
@@ -259,7 +262,8 @@ pub fn run(rest: &[&str]) -> ExitCode {
     }
     let mut parts = gathered.parts;
     if !asked.raw {
-        let names = Names::new(unsafe { libc::getuid() }, &gathered.wifi);
+        let uid = unsafe { libc::getuid() };
+        let names = Names::new(uid, &gathered.wifi, &gathered.devices);
         for note in &mut gathered.notes {
             *note = names.hide(&mask::hide(note));
         }

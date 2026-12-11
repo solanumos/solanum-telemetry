@@ -14,7 +14,8 @@ pub const YOU: &str = "(you)";
 pub const SOMEONE: &str = "(someone else)";
 pub const SOURCE: &str = "(a package source)";
 pub const WIFI: &str = "(a Wi-Fi network)";
-const STAND_INS: [&str; 7] = [HIDDEN, PUBLIC, COMPUTER, YOU, SOMEONE, SOURCE, WIFI];
+pub const DEVICE: &str = "(a device)";
+const STAND_INS: [&str; 8] = [HIDDEN, PUBLIC, COMPUTER, YOU, SOMEONE, SOURCE, WIFI, DEVICE];
 const GENERIC: &str = "debian solanum localhost user admin root live test guest demo default \
 linux computer laptop desktop pc home dev wifi wlan network internet wireless hotspot router \
 modem android iphone office free public private hidden";
@@ -152,7 +153,7 @@ fn sources() -> Vec<String> {
 }
 
 impl Names {
-    pub fn new(you: u32, wifi: &[String]) -> Names {
+    pub fn new(you: u32, wifi: &[String], devices: &[String]) -> Names {
         let mut people = accounts::people();
         let listed = people.iter().position(|person| person.uid == you);
         let listed = listed.map(|at| people.remove(at));
@@ -185,6 +186,11 @@ impl Names {
             names.extend(parts.map(|part| (part.to_string(), with, false, false)));
         }
         names.extend(wifi.iter().map(|name| (name.clone(), WIFI, false, false)));
+        names.extend(
+            devices
+                .iter()
+                .map(|name| (name.clone(), DEVICE, false, false)),
+        );
         let mut found: Vec<Name> = Vec::new();
         for (word, with, path, exact) in first.into_iter().chain(names) {
             let known = found
@@ -291,4 +297,13 @@ fn ssid_text(value: &str) -> String {
         Some(bytes) if value.contains(';') => String::from_utf8_lossy(&bytes).into_owned(),
         _ => unescape(value),
     }
+}
+
+pub fn device_names(text: &str) -> Vec<String> {
+    text.lines()
+        .filter_map(|line| line.trim().split_once('='))
+        .filter(|(key, _)| matches!(key.trim(), "Name" | "Alias"))
+        .map(|(_, value)| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .collect()
 }

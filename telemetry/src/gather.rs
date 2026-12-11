@@ -29,7 +29,9 @@ const APT: [(&str, &str, usize); 2] = [
 const INSTALL: &str = "/var/log/solanum/install";
 const MOST_INSTALL: usize = 20;
 const CONNECTIONS: &str = "/etc/NetworkManager/system-connections";
+const BLUETOOTH: &str = "/var/lib/bluetooth";
 pub const WIFI: &str = "wifi";
+pub const DEVICES: &str = "devices";
 
 type Gather = fn(bool) -> String;
 
@@ -85,6 +87,31 @@ fn wifi() -> Vec<String> {
         .filter_map(|entry| files::read_text(&entry.path(), TAIL).ok())
         .flat_map(|text| names::wifi_names(&text))
         .filter(|name| !name.trim().is_empty())
+        .collect()
+}
+
+fn devices() -> Vec<String> {
+    let Ok(adapters) = fs::read_dir(BLUETOOTH) else {
+        return Vec::new();
+    };
+    let mut files = Vec::new();
+    for adapter in adapters.flatten() {
+        let Ok(entries) = fs::read_dir(adapter.path()) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            if entry.file_name() == "cache" {
+                let cached = fs::read_dir(entry.path()).into_iter().flatten().flatten();
+                files.extend(cached.map(|entry| entry.path()));
+            } else {
+                files.push(entry.path().join("info"));
+            }
+        }
+    }
+    files
+        .iter()
+        .filter_map(|path| files::read_text(path, TAIL).ok())
+        .flat_map(|text| names::device_names(&text))
         .collect()
 }
 
@@ -244,6 +271,9 @@ pub fn report(full: bool, uid: u32) -> io::Result<()> {
     let names = wifi();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     events::send(&Event::new(Kind::Result, WIFI).with(&names));
+    let found = devices();
+    let found: Vec<&str> = found.iter().map(String::as_str).collect();
+    events::send(&Event::new(Kind::Result, DEVICES).with(&found));
     let parts: [(&str, Gather); 3] = [
         ("apt.txt", apt),
         ("journal.txt", system),
