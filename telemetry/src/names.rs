@@ -20,6 +20,7 @@ linux computer laptop desktop pc home dev wifi wlan network internet wireless ho
 modem android iphone office free public private hidden";
 const DEBIAN: [&str; 2] = ["deb.debian.org", "security.debian.org"];
 const MOST: u64 = 1 << 20;
+const SHORT: usize = 5;
 
 struct Name {
     word: String,
@@ -66,21 +67,29 @@ fn prefix(text: &str, name: &Name) -> usize {
     size
 }
 
-fn goes_on(rest: &str, path: bool) -> bool {
+fn joins(letter: char, name: &Name) -> bool {
+    if name.path {
+        word(letter)
+    } else {
+        letter.is_alphanumeric() && name.word.chars().count() < SHORT
+    }
+}
+
+fn goes_on(rest: &str, name: &Name) -> bool {
     let mut letters = rest.chars();
     match letters.next() {
-        Some('.') if path => letters.next().is_some_and(word),
-        Some('-') if path => true,
-        Some(next) => word(next),
+        Some('.') if name.path => letters.next().is_some_and(word),
+        Some('-') if name.path => true,
+        Some(next) => joins(next, name),
         None => false,
     }
 }
 
-fn came_after(before: &str, path: bool) -> bool {
+fn came_after(before: &str, name: &Name) -> bool {
     before
         .chars()
         .next_back()
-        .is_some_and(|last| word(last) || (path && (last == '-' || last == '.')))
+        .is_some_and(|last| joins(last, name) || (name.path && (last == '-' || last == '.')))
 }
 
 fn hostnames() -> Vec<String> {
@@ -209,9 +218,8 @@ impl Names {
         }
         self.names.iter().find_map(|name| {
             let size = prefix(rest, name);
-            let fits = size > 0
-                && !came_after(&text[..at], name.path)
-                && !goes_on(&text[at + size..], name.path);
+            let fits =
+                size > 0 && !came_after(&text[..at], name) && !goes_on(&text[at + size..], name);
             fits.then_some((size, name.with))
         })
     }
