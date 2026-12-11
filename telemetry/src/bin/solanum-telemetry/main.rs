@@ -1,13 +1,15 @@
 use std::env;
-use std::io;
+use std::io::{self, Write};
 use std::process::ExitCode;
 
-use serde_json::json;
+use serde_json::{Value, json};
 use solanum_common::events::{self, Ending, Events, Kind};
 use solanum_common::log;
 use solanum_common::privilege::{self, DISMISSED, NOT_ALLOWED};
 use solanum_common::words::{self, t};
+use solanum_telemetry::folder;
 use solanum_telemetry::settings::Settings;
+use solanum_telemetry::time;
 
 const USAGE: &str = "usage: solanum-telemetry [--tui]
        solanum-telemetry report [--full] [--raw] [--to FOLDER] [--events]
@@ -18,6 +20,13 @@ const USAGE: &str = "usage: solanum-telemetry [--tui]
        solanum-telemetry keep on|off|days N|space MB [--events]
 
 Nothing is sent: a report is a zip for you to read and send yourself.";
+
+pub struct Listed {
+    pub name: String,
+    pub kind: String,
+    pub when: i64,
+    pub size: u64,
+}
 
 pub fn helper(action: &str, verb: &str, args: &[&str]) -> io::Result<Events> {
     let root = privilege::root("telemetry").verb(verb, args);
@@ -88,6 +97,102 @@ fn run_helper(action: &str, verb: &str, args: &[&str], relayed: bool) -> ExitCod
     }
 }
 
+pub fn listed() -> Result<Vec<Listed>, ExitCode> {
+    let mut events = helper("gather", "list", &[]).map_err(|error| {
+        eprintln!("{error}");
+        ExitCode::FAILURE
+    })?;
+    let mut found = Vec::new();
+    let mut told = false;
+    for event in events.by_ref() {
+        match (event.kind, &event.items[..]) {
+            (Kind::Result, [kind, when, size]) => found.push(Listed {
+                name: event.text.clone(),
+                kind: kind.clone(),
+                when: when.parse().unwrap_or(0),
+                size: size.parse().unwrap_or(0),
+            }),
+            (Kind::Fail, _) => {
+                eprintln!("{}", event.text);
+                told = true;
+            }
+            _ => {}
+        }
+    }
+    let ending = events.end();
+    if ending.ok() {
+        Ok(found)
+    } else {
+        Err(finish(&ending, told))
+    }
+}
+
+fn program(one: &Listed) -> Option<&str> {
+    let rest = one.name.get(16..)?.strip_prefix("-crash-")?;
+    Some(rest.rsplit_once('-')?.0)
+}
+
+fn crashes(json: bool) -> ExitCode {
+    let all = match listed() {
+        Ok(all) => all,
+        Err(code) => return code,
+    };
+    if json {
+        let all: Vec<Value> = all
+            .iter()
+            .map(|one| {
+                let mut each = json!({
+                    "name": one.name, "kind": one.kind, "when": one.when, "size": one.size,
+                });
+                if let Some(program) = program(one) {
+                    each["program"] = Value::from(program);
+                }
+                each
+            })
+            .collect();
+        println!("{}", Value::Array(all));
+        return ExitCode::SUCCESS;
+    }
+    if all.is_empty() {
+        println!("{}", t("No crash logs are kept.", &[]));
+    }
+    for one in &all {
+        let when = time::local(time::from_micros(one.when.saturating_mul(1_000_000)));
+        let size = one.size.div_ceil(1024);
+        println!("{when}  {:<8} {size:>6} KB  {}", one.kind, one.name);
+    }
+    ExitCode::SUCCESS
+}
+
+fn show(name: &str) -> ExitCode {
+    if !folder::named(name) {
+        eprintln!("{}", t("%s isn't a crash log's name", &[&name]));
+        return ExitCode::from(2);
+    }
+    let mut events = match helper("gather", "show", &[name]) {
+        Ok(events) => events,
+        Err(error) => {
+            eprintln!("{error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let mut out = io::stdout().lock();
+    let mut told = false;
+    for event in events.by_ref() {
+        match event.kind {
+            Kind::Text => {
+                let _ = writeln!(out, "{}", event.text);
+            }
+            Kind::Fail => {
+                eprintln!("{}", event.text);
+                told = true;
+            }
+            _ => {}
+        }
+    }
+    finish(&events.end(), told)
+}
+
 fn kept(json: bool) -> ExitCode {
     let settings = Settings::read();
     if json {
@@ -120,6 +225,9 @@ fn main() -> ExitCode {
             println!("{USAGE}");
             ExitCode::SUCCESS
         }
+        ["crashes"] => crashes(false),
+        ["crashes", "--json"] => crashes(true),
+        ["show", name] => show(name),
         ["forget"] => run_helper("forget", "forget", &[], relayed),
         ["keep"] => kept(false),
         ["keep", "--json"] => kept(true),
