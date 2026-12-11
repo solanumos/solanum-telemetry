@@ -28,7 +28,7 @@ static TOKENS: LazyLock<Regex> = LazyLock::new(|| {
 static INET6: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"(?i)\b[0-9a-f]{1,4}(?::[0-9a-f]{0,4}){2,7}"));
 static INET4: LazyLock<Regex> =
-    LazyLock::new(|| pattern(r"(?:^|[^\w.-])((?:[0-9]{1,3}\.){3}[0-9]{1,3})"));
+    LazyLock::new(|| pattern(r"(?:^|[^\w.])((?:[0-9]{1,3}\.){3}[0-9]{1,3})"));
 static HARDWARE: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"(?i)\b([0-9a-f]{2}(?::[0-9a-f]{2}){2})(?::[0-9a-f]{2}){3}\b"));
 
@@ -60,11 +60,23 @@ fn public6(address: Ipv6Addr) -> bool {
         || address.is_unique_local())
 }
 
+fn dotted(rest: &str) -> bool {
+    rest.chars()
+        .take_while(|letter| letter.is_ascii_digit() || *letter == '.')
+        .filter(|letter| *letter == '.')
+        .count()
+        >= 3
+}
+
 fn version_goes_on(rest: &str) -> bool {
     let mut letters = rest.chars();
     match letters.next() {
         Some('.') => letters.next().is_some_and(|next| next.is_ascii_digit()),
-        Some(next) => word(next) || "-~+".contains(next),
+        Some('-') => {
+            let after = letters.as_str();
+            after.starts_with(|next: char| next.is_ascii_digit()) && !dotted(after)
+        }
+        Some(next) => word(next) || "~+".contains(next),
         None => false,
     }
 }
