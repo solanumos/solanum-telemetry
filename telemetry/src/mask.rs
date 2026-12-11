@@ -6,6 +6,7 @@ use solanum_common::log;
 
 pub const HIDDEN: &str = "(hidden)";
 pub const PUBLIC: &str = "(public)";
+const HOST: u128 = u64::MAX as u128;
 
 static DETAILS: LazyLock<Regex> = LazyLock::new(|| {
     pattern(
@@ -77,8 +78,16 @@ pub fn ipv6(text: &str) -> String {
                 return whole.to_string();
             }
             for candidate in [whole, whole.trim_end_matches(':')] {
-                if candidate.parse::<Ipv6Addr>().is_ok_and(public6) {
-                    return format!("{PUBLIC}{}", &whole[candidate.len()..]);
+                let Ok(address) = candidate.parse::<Ipv6Addr>() else {
+                    continue;
+                };
+                let rest = &whole[candidate.len()..];
+                if public6(address) {
+                    return format!("{PUBLIC}{rest}");
+                }
+                if address.is_unicast_link_local() || address.is_unique_local() {
+                    let network = Ipv6Addr::from(u128::from(address) & !HOST);
+                    return format!("{network}{HIDDEN}{rest}");
                 }
             }
             whole.to_string()
