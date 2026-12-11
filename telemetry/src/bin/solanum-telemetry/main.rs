@@ -191,7 +191,9 @@ fn show(name: &str) -> ExitCode {
     for event in events.by_ref() {
         match event.kind {
             Kind::Text => {
-                let _ = writeln!(out, "{}", event.text);
+                for line in &event.items {
+                    let _ = writeln!(out, "{line}");
+                }
             }
             Kind::Fail => {
                 eprintln!("{}", event.text);

@@ -14,6 +14,7 @@ use crate::{journal, starts};
 
 const RECENT: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const LINE: usize = 8 << 10;
+const BLOCK: usize = 8 << 10;
 const TAIL: u64 = 1 << 20;
 const APT: [(&str, &str, usize); 2] = [
     (
@@ -43,9 +44,21 @@ fn cut(line: &str) -> &str {
 
 pub fn send_part(name: &str, text: &str) {
     events::send(&Event::new(Kind::Rule, name));
-    for line in text.lines() {
-        events::send(&Event::new(Kind::Text, cut(line)));
+    let mut block: Vec<&str> = Vec::new();
+    let mut size = 0;
+    for line in text.lines().map(cut) {
+        if !block.is_empty() && size + line.len() > BLOCK {
+            events::send(&Event::new(Kind::Text, "").with(&block));
+            block.clear();
+            size = 0;
+        }
+        block.push(line);
+        size += line.len() + 1;
     }
+    if !block.is_empty() {
+        events::send(&Event::new(Kind::Text, "").with(&block));
+    }
+    events::send(&Event::new(Kind::Rule, ""));
 }
 
 pub fn safe_name(name: &str) -> bool {

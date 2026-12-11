@@ -67,13 +67,6 @@ fn part_name(name: &str) -> bool {
     parts.len() <= 2 && parts.iter().all(|part| safe_name(part))
 }
 
-fn top(name: &str) -> String {
-    match name.split_once('/') {
-        Some((folder, _)) => format!("{folder}/"),
-        None => name.to_string(),
-    }
-}
-
 fn plain(name: &str) -> String {
     name.chars()
         .map(|letter| {
@@ -120,7 +113,6 @@ fn root_parts(asked: &Asked, steps: &Steps, gathered: &mut Gathered) -> Result<(
         }
     };
     let mut current: Option<Part> = None;
-    let mut shown = String::new();
     let mut told = None;
     let mut passed = false;
     loop {
@@ -137,21 +129,20 @@ fn root_parts(asked: &Asked, steps: &Steps, gathered: &mut Gathered) -> Result<(
         match event.kind {
             Kind::Result if event.text == WIFI => gathered.wifi.extend(event.items),
             Kind::Rule => {
-                gathered.parts.extend(current.take());
-                if !part_name(&event.text) {
-                    continue;
+                if let Some(part) = current.take() {
+                    steps.say(Kind::Ok, &part.name);
+                    gathered.parts.push(part);
                 }
-                let next = top(&event.text);
-                if next != shown && !shown.is_empty() {
-                    steps.say(Kind::Ok, &shown);
+                if part_name(&event.text) {
+                    current = Some(Part::new(&event.text, String::new()));
                 }
-                shown = next;
-                current = Some(Part::new(&event.text, String::new()));
             }
             Kind::Text => {
                 if let Some(part) = current.as_mut() {
-                    part.text.push_str(&event.text);
-                    part.text.push('\n');
+                    for line in &event.items {
+                        part.text.push_str(line);
+                        part.text.push('\n');
+                    }
                 }
             }
             Kind::Fail => told = Some(event.text),
@@ -159,9 +150,6 @@ fn root_parts(asked: &Asked, steps: &Steps, gathered: &mut Gathered) -> Result<(
         }
     }
     gathered.parts.extend(current.take());
-    if !shown.is_empty() {
-        steps.say(Kind::Ok, &shown);
-    }
     let ending = events.end();
     if passed {
         return Err(steps.stopped());
