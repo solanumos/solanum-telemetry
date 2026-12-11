@@ -102,6 +102,7 @@ struct Gathered {
 
 fn root_parts(asked: &Asked, steps: &Steps, gathered: &mut Gathered) -> Result<(), ExitCode> {
     let left_out = |why: &str| t("The root-only parts are left out: %s", &[&why]);
+    let incomplete = |why: &str| t("The root-only parts are incomplete: %s", &[&why]);
     let scope = if asked.full { "full" } else { "brief" };
     let mut events = match helper("gather", "report", &[scope]) {
         Ok(events) => events,
@@ -113,6 +114,7 @@ fn root_parts(asked: &Asked, steps: &Steps, gathered: &mut Gathered) -> Result<(
         }
     };
     let mut current: Option<Part> = None;
+    let mut received = false;
     let mut told = None;
     let mut passed = false;
     loop {
@@ -135,6 +137,7 @@ fn root_parts(asked: &Asked, steps: &Steps, gathered: &mut Gathered) -> Result<(
                 }
                 if part_name(&event.text) {
                     current = Some(Part::new(&event.text, String::new()));
+                    received = true;
                 }
             }
             Kind::Text => {
@@ -153,15 +156,25 @@ fn root_parts(asked: &Asked, steps: &Steps, gathered: &mut Gathered) -> Result<(
             _ => {}
         }
     }
-    gathered.parts.extend(current.take());
     let ending = events.end();
     if passed {
         return Err(steps.stopped());
     }
-    if !ending.ok() {
-        steps.say(Kind::Skip, &left_out(&told.unwrap_or_else(|| why(&ending))));
-        gathered.notes.push(left_out(&reason(&ending)));
+    if ending.ok() {
+        gathered.parts.extend(current);
+        return Ok(());
     }
+    if let Some(mut part) = current {
+        part.text.push_str(&t(
+            "(The helper stopped here, so this part is cut short.)",
+            &[],
+        ));
+        part.text.push('\n');
+        gathered.parts.push(part);
+    }
+    let say = if received { incomplete } else { left_out };
+    steps.say(Kind::Skip, &say(&told.unwrap_or_else(|| why(&ending))));
+    gathered.notes.push(say(&reason(&ending)));
     Ok(())
 }
 
