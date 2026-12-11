@@ -5,6 +5,7 @@ use std::time::SystemTime;
 
 use solanum_common::fs as files;
 use solanum_common::run::Limit;
+use solanum_common::sway::{Input, Node, NodeType, Output, Sway};
 
 use crate::journal;
 use crate::time;
@@ -95,6 +96,128 @@ pub fn system() -> String {
         "systemctl",
         &["--failed", "--no-pager", "--plain"],
     );
+    text
+}
+
+fn program(node: &Node) -> Option<String> {
+    if let Some(app) = node.app_id.as_deref().filter(|app| !app.is_empty()) {
+        return Some(app.to_string());
+    }
+    let properties = node.window_properties.as_ref()?;
+    let class = properties
+        .class
+        .as_deref()
+        .or(properties.instance.as_deref())?;
+    Some(format!("{class} (X11)"))
+}
+
+fn node(text: &mut String, node: &Node, depth: usize) {
+    let named = || node.name.clone().unwrap_or_default();
+    let mut line = match node.node_type {
+        NodeType::Root => "root".to_string(),
+        NodeType::Output => format!("output {}", named()),
+        NodeType::Workspace => format!("workspace {}", named()),
+        NodeType::Con | NodeType::FloatingCon => match program(node) {
+            Some(program) => format!("window {program}"),
+            None => format!("split {:?}", node.layout).to_lowercase(),
+        },
+        _ => "other".to_string(),
+    };
+    let floating = node.node_type == NodeType::FloatingCon;
+    let fullscreen = node.fullscreen_mode.unwrap_or(0) > 0;
+    for (on, word) in [
+        (node.focused, "focused"),
+        (node.urgent, "urgent"),
+        (floating, "floating"),
+        (fullscreen, "fullscreen"),
+    ] {
+        if on {
+            line.push(' ');
+            line.push_str(word);
+        }
+    }
+    if let Some(pid) = node.pid {
+        let _ = write!(line, " pid {pid}");
+    }
+    let rect = &node.rect;
+    let _ = writeln!(
+        text,
+        "{}{line} {}x{}+{}+{}",
+        "  ".repeat(depth),
+        rect.width,
+        rect.height,
+        rect.x,
+        rect.y
+    );
+    for child in node.nodes.iter().chain(&node.floating_nodes) {
+        self::node(text, child, depth + 1);
+    }
+}
+
+fn output(text: &mut String, output: &Output) {
+    let mode = output
+        .current_mode
+        .as_ref()
+        .map_or("off".to_string(), |mode| {
+            let refresh = f64::from(mode.refresh) / 1000.0;
+            format!("{}x{}@{refresh:.2}Hz", mode.width, mode.height)
+        });
+    let scale = output
+        .scale
+        .map_or("-".to_string(), |scale| scale.to_string());
+    let _ = writeln!(
+        text,
+        "{} \"{}\" \"{}\" active {} power {} scale {scale} transform {} {mode}",
+        output.name,
+        output.make,
+        output.model,
+        output.active,
+        output.dpms,
+        output.transform.as_deref().unwrap_or("-"),
+    );
+}
+
+fn input(text: &mut String, input: &Input) {
+    let layout = input.xkb_active_layout_name.as_deref().unwrap_or("");
+    let _ = writeln!(text, "{} {} {layout}", input.input_type, input.identifier);
+}
+
+fn sway(text: &mut String) {
+    let mut sway = match Sway::connect() {
+        Ok(sway) => sway,
+        Err(error) => {
+            heading(text, "Sway");
+            let _ = writeln!(text, "Sway can't be reached: {error}");
+            return;
+        }
+    };
+    heading(text, "Sway's windows, by program");
+    match sway.tree() {
+        Ok(tree) => node(text, &tree, 0),
+        Err(error) => {
+            let _ = writeln!(text, "Sway didn't answer: {error}");
+        }
+    }
+    heading(text, "Sway's outputs");
+    match sway.outputs() {
+        Ok(all) => all.iter().for_each(|each| output(text, each)),
+        Err(error) => {
+            let _ = writeln!(text, "Sway didn't answer: {error}");
+        }
+    }
+    heading(text, "Sway's inputs");
+    match sway.inputs() {
+        Ok(all) => all.iter().for_each(|each| input(text, each)),
+        Err(error) => {
+            let _ = writeln!(text, "Sway didn't answer: {error}");
+        }
+    }
+}
+
+pub fn desktop() -> String {
+    let mut text = String::new();
+    sway(&mut text);
+    command(&mut text, "sway", &["--version"]);
     text
 }
 
