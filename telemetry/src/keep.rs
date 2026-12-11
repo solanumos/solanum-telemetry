@@ -25,7 +25,12 @@ pub fn oldest(settings: &Settings, now: SystemTime) -> SystemTime {
 }
 
 pub fn trim(folder: &Folder, settings: &Settings) -> Vec<String> {
-    let oldest = synced().then(|| oldest(settings, SystemTime::now()));
+    let now = if synced() {
+        Some(SystemTime::now())
+    } else {
+        folder.kept().last().map(|newest| newest.when)
+    };
+    let oldest = now.map(|now| oldest(settings, now));
     folder
         .trim(oldest, settings.bytes())
         .into_iter()
