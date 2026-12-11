@@ -1,14 +1,22 @@
 use std::fmt::Write as _;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use crate::crash::{self, Crash};
-use crate::folder::Folder;
+use crate::folder::{self, Folder};
 use crate::journal::{self, Entry};
 use crate::time;
 
 const FIELDS: &str = "--output-fields=MESSAGE,COREDUMP_PID,COREDUMP_UID,COREDUMP_COMM,\
 COREDUMP_EXE,COREDUMP_SIGNAL_NAME,COREDUMP_UNIT,COREDUMP_USER_UNIT,_UID,_SYSTEMD_UNIT";
 const SUMMARY_MOST: usize = 256 << 10;
+const HOURLY: usize = 3;
+const HOUR: Duration = Duration::from_secs(60 * 60);
+
+struct Seen {
+    program: String,
+    uid: Option<u32>,
+    when: SystemTime,
+}
 
 pub fn cursor(text: &str) -> bool {
     !text.is_empty()
@@ -67,6 +75,35 @@ fn summary(crash: &Crash, entry: &Entry, when: SystemTime) -> String {
     text
 }
 
+pub fn program(name: &str) -> Option<&str> {
+    let rest = name.get(16..)?.strip_prefix("-crash-")?;
+    Some(rest.rsplit_once('-')?.0)
+}
+
+fn seen(folder: &Folder) -> Vec<Seen> {
+    folder
+        .kept()
+        .into_iter()
+        .filter(|one| folder::kind(&one.name) == "crash")
+        .filter_map(|one| {
+            Some(Seen {
+                program: program(&one.name)?.to_string(),
+                uid: folder.owner(&one.name),
+                when: one.when,
+            })
+        })
+        .collect()
+}
+
+fn often(seen: &[Seen], program: &str, uid: Option<u32>, when: SystemTime) -> bool {
+    let within = |at: SystemTime| when.duration_since(at).is_ok_and(|since| since < HOUR);
+    let count = seen
+        .iter()
+        .filter(|one| one.program == program && one.uid == uid && within(one.when))
+        .count();
+    count >= HOURLY
+}
+
 pub fn keep(folder: &Folder, floor: SystemTime) -> Vec<String> {
     let from = match folder.cursor() {
         Some(cursor) => format!("--after-cursor={cursor}"),
@@ -78,6 +115,7 @@ pub fn keep(folder: &Folder, floor: SystemTime) -> Vec<String> {
     if let Some(problem) = &read.problem {
         problems.push(format!("journalctl can't list the crashes: {problem}"));
     }
+    let mut seen = seen(folder);
     let mut last = None;
     for entry in read.entries() {
         let at = journal::field(&entry, "__CURSOR");
@@ -92,10 +130,13 @@ pub fn keep(folder: &Folder, floor: SystemTime) -> Vec<String> {
         };
         let when = time::from_micros(micros);
         let stamp = time::stamp(when);
-        let name = format!("{stamp}-crash-{}-{}.txt", safe(&crash.program), crash.pid);
-        if when < floor || folder.has(&name) {
+        let program = safe(&crash.program);
+        let name = format!("{stamp}-crash-{program}-{}.txt", crash.pid);
+        let uid = journal::field(&entry, "COREDUMP_UID").parse().ok();
+        if when < floor || folder.has(&name) || often(&seen, &program, uid, when) {
             continue;
         }
+        seen.push(Seen { program, uid, when });
         if let Err(error) = folder.write(&name, summary(&crash, &entry, when).as_bytes(), when) {
             problems.push(format!("{name}: {error}"));
         }
