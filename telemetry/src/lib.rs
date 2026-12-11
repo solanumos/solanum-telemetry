@@ -2,6 +2,7 @@ pub mod accounts;
 pub mod crash;
 pub mod dumps;
 pub mod folder;
+pub mod gather;
 pub mod journal;
 pub mod keep;
 pub mod mask;
