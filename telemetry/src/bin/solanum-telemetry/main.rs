@@ -1,3 +1,5 @@
+mod report;
+
 use std::env;
 use std::io::{self, Write};
 use std::process::ExitCode;
@@ -225,6 +227,7 @@ fn main() -> ExitCode {
             println!("{USAGE}");
             ExitCode::SUCCESS
         }
+        ["report", ref rest @ ..] => report::run(rest),
         ["crashes"] => crashes(false),
         ["crashes", "--json"] => crashes(true),
         ["show", name] => show(name),
