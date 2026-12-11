@@ -14,7 +14,7 @@ type Done = Result<(), Box<dyn Error>>;
 const UNIT: &str = "solanum-crash-logs.service";
 const NAME: &str = r"[0-9]{8}-[0-9]{6}Z-[A-Za-z0-9.+_-]{1,200}\.(?:txt|log)";
 const DAYS: &str = r"[1-9][0-9]{0,2}|[1-2][0-9]{3}|3[0-5][0-9]{2}|36[0-4][0-9]|3650";
-const SPACE: &str = r"[1-9][0-9]{1,4}|100000";
+const SPACE: &str = r"[1-9][0-9]{1,2}|1000";
 
 fn say(kind: Kind, text: &str) {
     events::send(&Event::new(kind, text));

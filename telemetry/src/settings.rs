@@ -6,7 +6,7 @@ use solanum_common::fs;
 
 pub const FILE: &str = "/etc/solanum/telemetry.conf";
 pub const DAYS: RangeInclusive<u64> = 1..=3650;
-pub const SPACE: RangeInclusive<u64> = 10..=100_000;
+pub const SPACE: RangeInclusive<u64> = 10..=1000;
 const MOST: u64 = 64 << 10;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
