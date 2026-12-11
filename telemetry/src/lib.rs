@@ -4,6 +4,7 @@ pub mod dumps;
 pub mod folder;
 pub mod journal;
 pub mod keep;
+pub mod notice;
 pub mod sessions;
 pub mod settings;
 pub mod starts;
