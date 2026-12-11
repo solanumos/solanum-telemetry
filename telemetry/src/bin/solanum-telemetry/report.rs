@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use solanum_common::events::{self, Event, Kind};
 use solanum_common::paths;
@@ -15,6 +15,7 @@ use solanum_telemetry::{report, time};
 use crate::{helper, reason, why};
 
 const TICK: Duration = Duration::from_millis(100);
+const QUIET: Duration = Duration::from_secs(30);
 
 type Make = fn(bool) -> String;
 
@@ -118,6 +119,7 @@ fn root_parts(asked: &Asked, steps: &Steps, gathered: &mut Gathered) -> Result<(
     let mut received = false;
     let mut told = None;
     let mut passed = false;
+    let mut heard: Option<Instant> = None;
     loop {
         if !passed && events::stopped() {
             passed = true;
@@ -127,8 +129,19 @@ fn root_parts(asked: &Asked, steps: &Steps, gathered: &mut Gathered) -> Result<(
             if events.ended() {
                 break;
             }
+            if heard.is_some_and(|heard| heard.elapsed() >= QUIET) {
+                heard = None;
+                steps.say(
+                    Kind::Note,
+                    &t(
+                        "The helper has sent nothing for 30 seconds. It's still running; Ctrl+C stops the report.",
+                        &[],
+                    ),
+                );
+            }
             continue;
         };
+        heard = Some(Instant::now());
         match event.kind {
             Kind::Result if event.text == WIFI => gathered.wifi.extend(event.items),
             Kind::Result if event.text == DEVICES => gathered.devices.extend(event.items),
