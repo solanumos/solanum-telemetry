@@ -17,6 +17,13 @@ static CREDENTIALS: LazyLock<Regex> = LazyLock::new(|| {
         r#"(?i)(token|api[_-]?key|access[_-]?key|private[_-]?key|session[_-]?id|authorization|cookie|credentials?|auth)["']?\s*[:=]|\b(bearer)\s"#,
     )
 });
+static LOGIN: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"(?i)\b([a-z][a-z0-9+.-]*://)[^\s/@:]+:[^\s/@]+@"));
+static TOKENS: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(
+        r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|xox[abposr]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*)|\b(SHA256:)[A-Za-z0-9+/]{16,}={0,2}|\b(MD5:)[0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){15}",
+    )
+});
 static INET6: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"(?i)\b[0-9a-f]{1,4}(?::[0-9a-f]{0,4}){2,7}"));
 static INET4: LazyLock<Regex> =
@@ -131,6 +138,17 @@ pub fn credentials(text: &str) -> String {
     hidden
 }
 
+pub fn tokens(text: &str) -> String {
+    let text = LOGIN.replace_all(text, format!("${{1}}{HIDDEN}@"));
+    TOKENS
+        .replace_all(&text, |found: &Captures| {
+            let label = found.get(1).or_else(|| found.get(2));
+            format!("{}{HIDDEN}", label.map_or("", |label| label.as_str()))
+        })
+        .into_owned()
+}
+
 pub fn hide(text: &str) -> String {
-    hardware(&ipv4(&ipv6(&details(&credentials(&log::redact(text))))))
+    let text = tokens(&credentials(&log::redact(text)));
+    hardware(&ipv4(&ipv6(&details(&text))))
 }
