@@ -1,6 +1,6 @@
 use std::io::{BufRead, BufReader};
 use std::process::{self, Command, ExitCode, Stdio};
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
 
@@ -10,6 +10,7 @@ use solanum_telemetry::keep::{self, Outcome};
 
 const SETTLE: Duration = Duration::from_secs(5);
 const LONGEST: Duration = Duration::from_secs(5 * 60);
+const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
 enum Kept {
     On,
@@ -37,7 +38,7 @@ fn work(queue: Receiver<()>) {
     let mut gap = SETTLE;
     let mut waiting = false;
     loop {
-        if !waiting && queue.recv().is_err() {
+        if !waiting && queue.recv_timeout(DAY) == Err(RecvTimeoutError::Disconnected) {
             return;
         }
         thread::sleep(gap);
