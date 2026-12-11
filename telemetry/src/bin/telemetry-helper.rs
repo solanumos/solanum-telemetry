@@ -5,7 +5,7 @@ use solanum_common::events::{self, Event, Kind};
 use solanum_common::privilege::{Call, Helper};
 use solanum_common::run::Limit;
 use solanum_common::words::{self, t};
-use solanum_telemetry::folder::Folder;
+use solanum_telemetry::folder::{self, Folder};
 use solanum_telemetry::settings::Settings;
 use solanum_telemetry::{gather, keep, time};
 
@@ -20,23 +20,11 @@ fn say(kind: Kind, text: &str) {
     events::send(&Event::new(kind, text));
 }
 
-fn kind(name: &str) -> &'static str {
-    if name.ends_with("-start.txt") {
-        "start"
-    } else if name.contains("-crash-") {
-        "crash"
-    } else if name.contains("-session-") {
-        "session"
-    } else {
-        "other"
-    }
-}
-
 fn list(_: &Call) -> Done {
     for one in Folder::open()?.kept() {
         let when = time::seconds(one.when).to_string();
         let size = one.size.to_string();
-        let items = [kind(&one.name), when.as_str(), size.as_str()];
+        let items = [folder::kind(&one.name), when.as_str(), size.as_str()];
         events::send(&Event::new(Kind::Result, &one.name).with(&items));
     }
     Ok(())

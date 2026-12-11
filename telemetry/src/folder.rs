@@ -1,5 +1,5 @@
 use std::fs::{self, File, FileTimes, OpenOptions};
-use std::io;
+use std::io::{self, Read};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -13,6 +13,7 @@ const FORGOTTEN: &str = ".forgotten";
 const MODE: u32 = 0o700;
 const FILE_MODE: u32 = 0o600;
 const MOST: u64 = 64 << 20;
+const HEAD: u64 = 4 << 10;
 
 #[derive(Clone, Debug)]
 pub struct Kept {
@@ -56,6 +57,18 @@ pub fn named(name: &str) -> bool {
         && rest
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || b".+_-".contains(&byte))
+}
+
+pub fn kind(name: &str) -> &'static str {
+    if name.ends_with("-start.txt") {
+        "start"
+    } else if name.contains("-crash-") {
+        "crash"
+    } else if name.contains("-session-") {
+        "session"
+    } else {
+        "other"
+    }
 }
 
 impl Folder {
@@ -140,6 +153,37 @@ impl Folder {
             ));
         }
         files::read(&self.path(name), MOST)
+    }
+
+    pub fn owner(&self, name: &str) -> Option<u32> {
+        match kind(name) {
+            "session" => name
+                .strip_suffix(".log")?
+                .rsplit_once("-session-")?
+                .1
+                .parse()
+                .ok(),
+            "crash" => {
+                let mut head = Vec::new();
+                OpenOptions::new()
+                    .read(true)
+                    .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+                    .open(self.path(name))
+                    .ok()?
+                    .take(HEAD)
+                    .read_to_end(&mut head)
+                    .ok()?;
+                String::from_utf8_lossy(&head)
+                    .lines()
+                    .take_while(|line| !line.is_empty())
+                    .find_map(|line| line.strip_prefix("User ")?.trim().parse().ok())
+            }
+            _ => None,
+        }
+    }
+
+    pub fn yours(&self, name: &str, uid: u32) -> bool {
+        kind(name) == "start" || self.owner(name) == Some(uid)
     }
 
     pub fn trim(&self, oldest: Option<SystemTime>, space: u64) -> Vec<io::Error> {
