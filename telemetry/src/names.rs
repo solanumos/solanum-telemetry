@@ -29,6 +29,19 @@ struct Name {
     with: &'static str,
     path: bool,
     exact: bool,
+    part: bool,
+}
+
+impl Name {
+    fn new(word: String, with: &'static str) -> Name {
+        Name {
+            word,
+            with,
+            path: false,
+            exact: false,
+            part: false,
+        }
+    }
 }
 
 pub struct Names {
@@ -92,6 +105,18 @@ fn came_after(before: &str, name: &Name) -> bool {
         .chars()
         .next_back()
         .is_some_and(|last| joins(last, name) || (name.path && (last == '-' || last == '.')))
+}
+
+fn meant(text: &str, at: usize, size: usize, name: &Name) -> bool {
+    let found = &text[at..at + size];
+    let tied = |letter: Option<char>| {
+        letter.is_some_and(|letter| matches!(letter, '_' | '-') || letter.is_ascii_digit())
+    };
+    !name.part
+        || found == name.word
+        || found.chars().next().is_some_and(char::is_uppercase)
+        || tied(text[..at].chars().next_back())
+        || tied(text[at + size..].chars().next())
 }
 
 fn hostnames() -> Vec<String> {
@@ -163,46 +188,47 @@ impl Names {
         for home in homes.chain(env::var_os("HOME").map(PathBuf::from)) {
             let home = home.to_string_lossy().trim_end_matches('/').to_string();
             if home.len() > 1 {
-                first.push((home, HOME, true, true));
+                first.push(Name {
+                    path: true,
+                    exact: true,
+                    ..Name::new(home, HOME)
+                });
             }
         }
-        let mut names: Vec<(String, &'static str, bool, bool)> = Vec::new();
+        let mut names: Vec<Name> = Vec::new();
         names.extend(
             hostnames()
                 .into_iter()
-                .map(|host| (host, COMPUTER, false, false)),
+                .map(|host| Name::new(host, COMPUTER)),
         );
-        names.extend(machine().map(|id| (id, COMPUTER, false, false)));
-        names.extend(
-            sources()
-                .into_iter()
-                .map(|host| (host, SOURCE, true, false)),
-        );
+        names.extend(machine().map(|id| Name::new(id, COMPUTER)));
+        names.extend(sources().into_iter().map(|host| Name {
+            path: true,
+            ..Name::new(host, SOURCE)
+        }));
         for person in me.iter().chain(&people) {
             let with = if person.uid == you { YOU } else { SOMEONE };
-            names.push((person.name.clone(), with, false, false));
-            names.push((person.full.clone(), with, false, false));
-            let parts = person.full.split_whitespace();
-            names.extend(parts.map(|part| (part.to_string(), with, false, false)));
+            names.push(Name::new(person.name.clone(), with));
+            if person.full.split_whitespace().nth(1).is_some() {
+                names.push(Name::new(person.full.clone(), with));
+            }
+            names.extend(person.full.split_whitespace().map(|part| Name {
+                part: true,
+                ..Name::new(part.to_string(), with)
+            }));
         }
-        names.extend(wifi.iter().map(|name| (name.clone(), WIFI, false, false)));
-        names.extend(
-            devices
-                .iter()
-                .map(|name| (name.clone(), DEVICE, false, false)),
-        );
+        names.extend(wifi.iter().map(|name| Name::new(name.clone(), WIFI)));
+        names.extend(devices.iter().map(|name| Name::new(name.clone(), DEVICE)));
         let mut found: Vec<Name> = Vec::new();
-        for (word, with, path, exact) in first.into_iter().chain(names) {
-            let known = found
-                .iter()
-                .any(|name| name.word.to_lowercase() == word.to_lowercase());
-            if (exact || telling(&word)) && !known {
-                found.push(Name {
-                    word,
-                    with,
-                    path,
-                    exact,
-                });
+        for name in first.into_iter().chain(names) {
+            let lower = name.word.to_lowercase();
+            match found
+                .iter_mut()
+                .find(|one| one.word.to_lowercase() == lower)
+            {
+                Some(known) => known.part &= name.part,
+                None if name.exact || telling(&name.word) => found.push(name),
+                None => {}
             }
         }
         found.sort_by(|one, other| other.word.len().cmp(&one.word.len()));
@@ -232,8 +258,10 @@ impl Names {
         }
         self.names.iter().find_map(|name| {
             let size = prefix(rest, name);
-            let fits =
-                size > 0 && !came_after(&text[..at], name) && !goes_on(&text[at + size..], name);
+            let fits = size > 0
+                && !came_after(&text[..at], name)
+                && !goes_on(&text[at + size..], name)
+                && meant(text, at, size, name);
             fits.then_some((size, name.with))
         })
     }
