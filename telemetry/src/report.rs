@@ -121,7 +121,10 @@ fn node(text: &mut String, node: &Node, depth: usize) {
     let mut line = match node.node_type {
         NodeType::Root => "root".to_string(),
         NodeType::Output => format!("output {}", named()),
-        NodeType::Workspace => format!("workspace {}", named()),
+        NodeType::Workspace => match node.num.filter(|num| *num >= 0) {
+            Some(num) => format!("workspace {num}"),
+            None => "workspace (named)".to_string(),
+        },
         NodeType::Con | NodeType::FloatingCon => match program(node) {
             Some(program) => format!("window {program}"),
             None => format!("split {:?}", node.layout).to_lowercase(),
@@ -184,7 +187,12 @@ fn output(text: &mut String, output: &Output) {
 
 fn input(text: &mut String, input: &Input) {
     let layout = input.xkb_active_layout_name.as_deref().unwrap_or("");
-    let _ = writeln!(text, "{} {} {layout}", input.input_type, input.identifier);
+    let (vendor, product) = (input.vendor, input.product);
+    let _ = writeln!(
+        text,
+        "{} {vendor:04x}:{product:04x} {layout}",
+        input.input_type
+    );
 }
 
 fn sway(text: &mut String) {
