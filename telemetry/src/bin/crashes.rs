@@ -2,24 +2,29 @@ use std::io::{BufRead, BufReader};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, SystemTime};
 
 use solanum_common::bus::Bus;
 use solanum_common::bus::dunst::{Answer, Dunst, Notice};
 use solanum_common::words::t;
-use solanum_common::{log, run, words};
+use solanum_common::{log, paths, run, words};
 use solanum_telemetry::crash::{self, Crash};
 use solanum_telemetry::journal;
-use solanum_telemetry::notice::{self, Limit};
+use solanum_telemetry::notice::{self, Limit, Tell};
 
 const APP: &str = "solanum-crashes";
 const DESKTOP: &str = "sway";
 const SHOWN: u32 = 30;
 const WAIT: Duration = Duration::from_secs(10 * 60);
+const STATE: &str = "crashes-told";
 const FIELDS: &str = "--output-fields=COREDUMP_PID,COREDUMP_COMM,COREDUMP_EXE,_SYSTEMD_UNIT";
 
-fn tell(bus: &Bus, limit: &Mutex<Limit>, crash: Crash, missed: u32) {
-    let notice = Notice::new(APP, &notice::summary(&crash.program), &notice::body(missed))
+fn tell(bus: &Bus, limit: &Mutex<Limit>, crash: Crash, tell: Tell) {
+    let (summary, missed) = match tell {
+        Tell::Program(missed) => (notice::summary(&crash.program), Some(missed)),
+        Tell::Others => (notice::others(), None),
+    };
+    let notice = Notice::new(APP, &summary, &notice::body(missed.unwrap_or(0)))
         .action("default", &t("What happened", &[]))
         .seconds(SHOWN);
     match Dunst::new(bus).ask(&notice, WAIT) {
@@ -34,8 +39,10 @@ fn tell(bus: &Bus, limit: &Mutex<Limit>, crash: Crash, missed: u32) {
                 "the notice for {} can't be shown: {error}",
                 crash.program
             ));
-            let mut limit = limit.lock().unwrap_or_else(PoisonError::into_inner);
-            limit.unshown(&crash.program, missed);
+            if let Some(missed) = missed {
+                let mut limit = limit.lock().unwrap_or_else(PoisonError::into_inner);
+                limit.unshown(&crash.program, missed);
+            }
         }
     }
 }
@@ -76,7 +83,8 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let limit = Arc::new(Mutex::new(Limit::default()));
+    let limit = Limit::load(Some(paths::runtime().join(STATE)));
+    let limit = Arc::new(Mutex::new(limit));
     if let Some(out) = child.stdout.take() {
         for line in BufReader::new(out).split(b'\n') {
             let Ok(line) = line else {
@@ -92,10 +100,10 @@ fn main() -> ExitCode {
             let taken = limit
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .take(&crash.program, Instant::now());
-            if let Some(missed) = taken {
+                .take(&crash.program, SystemTime::now());
+            if let Some(told) = taken {
                 let (bus, limit) = (bus.clone(), Arc::clone(&limit));
-                thread::spawn(move || tell(&bus, &limit, crash, missed));
+                thread::spawn(move || tell(&bus, &limit, crash, told));
             }
         }
     }
