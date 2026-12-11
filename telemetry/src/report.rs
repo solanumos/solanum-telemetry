@@ -4,14 +4,19 @@ use std::path::Path;
 use std::time::SystemTime;
 
 use solanum_common::fs as files;
+use solanum_common::paths;
 use solanum_common::run::Limit;
 use solanum_common::sway::{Input, Node, NodeType, Output, Sway};
 
 use crate::journal;
+use crate::sessions::LOGS;
+use crate::tail::{lines, tail};
 use crate::time;
 
 const SECONDS: u64 = 60;
 const MOST: usize = 16 << 20;
+const LOG_TAIL: u64 = 512 << 10;
+const LOG_LINES: usize = 400;
 
 pub fn heading(text: &mut String, title: &str) {
     let _ = write!(text, "\n==== {title}\n\n");
@@ -218,6 +223,41 @@ pub fn desktop() -> String {
     let mut text = String::new();
     sway(&mut text);
     command(&mut text, "sway", &["--version"]);
+    let units = [
+        "--user",
+        "--no-pager",
+        "--plain",
+        "--all",
+        "list-units",
+        "solanum*",
+    ];
+    command(&mut text, "systemctl", &units);
+    command(
+        &mut text,
+        "systemctl",
+        &["--user", "--no-pager", "--plain", "--failed"],
+    );
+    heading(&mut text, "The bar's log, this start");
+    let bar = [
+        "--user",
+        "--boot=0",
+        "--user-unit=solanum-bar.service",
+        "--lines=300",
+        "--output=short-iso",
+        "--no-hostname",
+    ];
+    text.push_str(&journal::read(&bar).said());
+    let uid = unsafe { libc::getuid() };
+    for (title, log) in [("this login", LOGS[0]), ("the login before", LOGS[1])] {
+        heading(&mut text, &format!("Sway's log, {title}"));
+        match tail(&paths::home().join(log), Some(uid), LOG_TAIL) {
+            Ok(found) => text.push_str(&lines(&found.data, LOG_LINES)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => text.push_str("None.\n"),
+            Err(error) => {
+                let _ = writeln!(text, "It can't be read: {error}");
+            }
+        }
+    }
     text
 }
 
