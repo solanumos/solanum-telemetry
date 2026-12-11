@@ -25,6 +25,11 @@ static TOKENS: LazyLock<Regex> = LazyLock::new(|| {
         r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|xox[abposr]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*)|\b(SHA256:)[A-Za-z0-9+/]{16,}={0,2}|\b(MD5:)[0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){15}",
     )
 });
+static UUID: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(r"(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b")
+});
+static JOURNAL: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"(?i)(/(?:var|run)/log/journal/)[0-9a-f]{32}"));
 static INET6: LazyLock<Regex> = LazyLock::new(|| {
     pattern(r"(?i)\b[0-9a-f]{1,4}(?::[0-9a-f]{0,4}){2,7}(?:(?:\.[0-9]{1,3}){3})?")
 });
@@ -138,6 +143,11 @@ pub fn details(text: &str) -> String {
         .into_owned()
 }
 
+pub fn ids(text: &str) -> String {
+    let text = JOURNAL.replace_all(text, format!("${{1}}{HIDDEN}"));
+    UUID.replace_all(&text, HIDDEN).into_owned()
+}
+
 pub fn hardware(text: &str) -> String {
     HARDWARE
         .replace_all(text, |found: &Captures| {
@@ -180,5 +190,5 @@ pub fn tokens(text: &str) -> String {
 
 pub fn hide(text: &str) -> String {
     let text = tokens(&credentials(&log::redact(text)));
-    ipv4(&ipv6(&hardware(&details(&text))))
+    ipv4(&ipv6(&hardware(&ids(&details(&text)))))
 }
