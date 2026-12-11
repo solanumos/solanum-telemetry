@@ -1,0 +1,13 @@
+#!/bin/sh
+set -e
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+  systemctl --system daemon-reload || true
+fi
+if [ "$1" = purge ]; then
+  rm -f /etc/solanum/telemetry.conf
+  if [ -d /var/log/solanum/crash-logs ]; then
+    find /var/log/solanum/crash-logs -mindepth 1 -delete
+    rmdir /var/log/solanum/crash-logs
+  fi
+  rmdir --ignore-fail-on-non-empty /etc/solanum /var/log/solanum 2>/dev/null || true
+fi

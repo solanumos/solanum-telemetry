@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+  systemctl stop solanum-crash-logs.service || true
+  for user in $(loginctl list-users --no-legend 2>/dev/null | awk '{ print $2 }'); do
+    systemctl --user --machine="$user@" stop solanum-crashes.service || true
+  done
+fi
