@@ -37,7 +37,12 @@ static INET4: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"(?:^|[^\w.])((?:[0-9]{1,3}\.){3}[0-9]{1,3})"));
 static HARDWARE: LazyLock<Regex> = LazyLock::new(|| {
     pattern(
-        r"(?i)\b([0-9a-f]{2}(?::[0-9a-f]{2}){2}:)[0-9a-f]{2}(?::[0-9a-f]{2}){16}\b|\b([0-9a-f]{2}(?::[0-9a-f]{2}){2}:)[0-9a-f]{2}(?::[0-9a-f]{2}){10}\b|\b([0-9a-f]{2}(?::[0-9a-f]{2}){2}:)[0-9a-f]{2}(?::[0-9a-f]{2}){4}\b|\b([0-9a-f]{2}(?::[0-9a-f]{2}){2}:)[0-9a-f]{2}(?::[0-9a-f]{2}){2}\b",
+        r"(?i)\b([0-9a-f]{2}(?::[0-9a-f]{2}){2}:)[0-9a-f]{2}(?::[0-9a-f]{2}){16}\b|\b([0-9a-f]{2}(?::[0-9a-f]{2}){2}:)[0-9a-f]{2}(?::[0-9a-f]{2}){10}\b|\b([0-9a-f]{2}(?::[0-9a-f]{2}){2}:)[0-9a-f]{2}(?::[0-9a-f]{2}){4}\b|\b([0-9a-f]{2}(?::[0-9a-f]{2}){2}:)[0-9a-f]{2}(?::[0-9a-f]{2}){2}\b|\b([0-9a-f]{2}(?:-[0-9a-f]{2}){2}-)[0-9a-f]{2}(?:-[0-9a-f]{2}){2}\b",
+    )
+});
+static LABELED: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(
+        r"(?i)(\b(?:dev_|bssid\W{0,2}|addr\W{0,2})[0-9a-f]{2}[_:-]?[0-9a-f]{2}[_:-]?[0-9a-f]{2}[_:-]?)[0-9a-f]{2}[_:-]?[0-9a-f]{2}[_:-]?[0-9a-f]{2}\b",
     )
 });
 
@@ -149,8 +154,9 @@ pub fn ids(text: &str) -> String {
 }
 
 pub fn hardware(text: &str) -> String {
+    let text = LABELED.replace_all(text, format!("${{1}}{HIDDEN}"));
     HARDWARE
-        .replace_all(text, |found: &Captures| {
+        .replace_all(&text, |found: &Captures| {
             let kept = found.iter().skip(1).flatten().next();
             format!("{}{HIDDEN}", kept.map_or("", |kept| kept.as_str()))
         })
