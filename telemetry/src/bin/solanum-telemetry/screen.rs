@@ -10,7 +10,13 @@ use serde_json::Value;
 use solanum_common::paths;
 use solanum_common::tui::{self, Page, Row, Screen};
 use solanum_common::words::t;
+use solanum_telemetry::settings::Settings;
 use solanum_telemetry::time;
+
+use crate::{helper, why};
+
+const DAYS: [u64; 4] = [7, 30, 90, 365];
+const SPACE: [u64; 5] = [50, 100, 250, 500, 1000];
 
 fn me() -> Command {
     let path = env::current_exe().unwrap_or_else(|_| PathBuf::from("/usr/bin/solanum-telemetry"));
@@ -60,6 +66,18 @@ fn make(screen: &mut Screen) {
     }
 }
 
+fn change(screen: &mut Screen, action: &str, verb: &str, args: &[&str]) {
+    let events = match helper(action, verb, args) {
+        Ok(events) => events,
+        Err(error) => return screen.notice(&error.to_string()),
+    };
+    match screen.follow(&t("Crash logs", &[]), events) {
+        Ok(ending) if ending.ok() => {}
+        Ok(ending) => screen.notice(&why(&ending)),
+        Err(error) => screen.notice(&error.to_string()),
+    }
+}
+
 fn look(screen: &mut Screen) {
     let (ok, text) = match captured(screen, &["crashes", "--json"]) {
         Ok(found) => found,
@@ -103,7 +121,34 @@ fn look(screen: &mut Screen) {
     }
 }
 
+fn forget(screen: &mut Screen) {
+    let lines = [t(
+        "Every account's kept crash logs go. What goes wrong next is kept as before.",
+        &[],
+    )];
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let yes = t("Forget them", &[]);
+    if let Ok(true) = screen.confirm(&t("Forget the kept crash logs?", &[]), &lines, &yes) {
+        change(screen, "forget", "forget", &[]);
+    }
+}
+
+fn choices(values: &[u64], unit: &str) -> Vec<(String, String)> {
+    values
+        .iter()
+        .map(|value| (value.to_string(), t(unit, &[value])))
+        .collect()
+}
+
 fn rows() -> Vec<Row> {
+    let settings = Settings::read();
+    let days = choices(&DAYS, "%d days");
+    let space = choices(&SPACE, "%d MB");
+    let days: Vec<(&str, &str)> = days.iter().map(|(v, l)| (v.as_str(), l.as_str())).collect();
+    let space: Vec<(&str, &str)> = space
+        .iter()
+        .map(|(v, l)| (v.as_str(), l.as_str()))
+        .collect();
     vec![
         Row::button(&t("Make a report", &[]), &t("Make", &[]))
             .help(&t(
@@ -113,6 +158,20 @@ fn rows() -> Vec<Row> {
             .on_change(|_, screen| make(screen)),
         Row::button(&t("Kept crash logs", &[]), &t("Look", &[]))
             .on_change(|_, screen| look(screen)),
+        Row::toggle(&t("Keep crash logs", &[]), settings.on)
+            .help(&t(
+                "Each start's kernel errors and failed services, each crash and each login's Sway log, for root alone",
+                &[],
+            ))
+            .on_change(|value, screen| {
+                change(screen, "keep", if value == "yes" { "on" } else { "off" }, &[]);
+            }),
+        Row::choice(&t("Delete them after", &[]), &days, &settings.days.to_string())
+            .on_change(|value, screen| change(screen, "keep", "days", &[value])),
+        Row::choice(&t("Space for them", &[]), &space, &settings.space.to_string())
+            .on_change(|value, screen| change(screen, "keep", "space", &[value])),
+        Row::button(&t("Forget them", &[]), &t("Forget", &[]))
+            .on_change(|_, screen| forget(screen)),
     ]
 }
 
