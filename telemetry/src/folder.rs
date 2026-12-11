@@ -9,6 +9,7 @@ use solanum_common::fs as files;
 
 pub const FOLDER: &str = "/var/log/solanum/crash-logs";
 const CURSOR: &str = ".crashes-cursor";
+const FORGOTTEN: &str = ".forgotten";
 const MODE: u32 = 0o700;
 const FILE_MODE: u32 = 0o600;
 const MOST: u64 = 64 << 20;
@@ -139,6 +140,34 @@ impl Folder {
             ));
         }
         files::read(&self.path(name), MOST)
+    }
+
+    pub fn trim(&self, oldest: Option<SystemTime>, space: u64) -> Vec<io::Error> {
+        let all = self.kept();
+        let mut total: u64 = all.iter().map(|one| one.size).sum();
+        let mut problems = Vec::new();
+        for one in all {
+            let stale = oldest.is_some_and(|oldest| one.when < oldest);
+            if !stale && total <= space {
+                break;
+            }
+            if let Err(error) = fs::remove_file(self.path(&one.name)) {
+                problems.push(error);
+            }
+            total = total.saturating_sub(one.size);
+        }
+        problems
+    }
+
+    pub fn forget(&self) -> io::Result<()> {
+        empty(&self.path)?;
+        files::install(&self.path(FORGOTTEN), b"", FILE_MODE)
+    }
+
+    pub fn forgotten(&self) -> Option<SystemTime> {
+        fs::symlink_metadata(self.path(FORGOTTEN))
+            .and_then(|info| info.modified())
+            .ok()
     }
 
     pub fn cursor(&self) -> Option<String> {
