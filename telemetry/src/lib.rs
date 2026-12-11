@@ -8,6 +8,7 @@ pub mod keep;
 pub mod mask;
 pub mod names;
 pub mod notice;
+pub mod report;
 pub mod sessions;
 pub mod settings;
 pub mod starts;
