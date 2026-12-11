@@ -25,8 +25,9 @@ static TOKENS: LazyLock<Regex> = LazyLock::new(|| {
         r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|xox[abposr]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*)|\b(SHA256:)[A-Za-z0-9+/]{16,}={0,2}|\b(MD5:)[0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){15}",
     )
 });
-static INET6: LazyLock<Regex> =
-    LazyLock::new(|| pattern(r"(?i)\b[0-9a-f]{1,4}(?::[0-9a-f]{0,4}){2,7}"));
+static INET6: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(r"(?i)\b[0-9a-f]{1,4}(?::[0-9a-f]{0,4}){2,7}(?:(?:\.[0-9]{1,3}){3})?")
+});
 static INET4: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"(?:^|[^\w.])((?:[0-9]{1,3}\.){3}[0-9]{1,3})"));
 static HARDWARE: LazyLock<Regex> =
