@@ -127,6 +127,13 @@ pub fn others() -> String {
     t("Other programs stopped unexpectedly", &[])
 }
 
+pub fn kept(days: u64) -> String {
+    t(
+        "Crash logs are kept on this computer for %d days; you can change that there.",
+        &[&days],
+    )
+}
+
 pub fn body(missed: u32) -> String {
     let hint = t("Click it to see what happened.", &[]);
     match missed {
