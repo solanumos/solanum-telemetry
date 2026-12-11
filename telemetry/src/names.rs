@@ -20,6 +20,7 @@ linux computer laptop desktop pc home dev wifi wlan network internet wireless ho
 modem android iphone office free public private hidden";
 const DEBIAN: [&str; 2] = ["deb.debian.org", "security.debian.org"];
 const MOST: u64 = 1 << 20;
+const MACHINE: &str = "/etc/machine-id";
 const SHORT: usize = 5;
 
 struct Name {
@@ -110,6 +111,12 @@ fn hostnames() -> Vec<String> {
     found
 }
 
+fn machine() -> Option<String> {
+    let text = files::read_text(Path::new(MACHINE), 4096).ok()?;
+    let id = text.trim();
+    (!id.is_empty()).then(|| id.to_string())
+}
+
 fn host(uri: &str) -> Option<String> {
     let rest = uri.split_once("://")?.1;
     let rest = rest.split('/').next()?;
@@ -164,6 +171,7 @@ impl Names {
                 .into_iter()
                 .map(|host| (host, COMPUTER, false, false)),
         );
+        names.extend(machine().map(|id| (id, COMPUTER, false, false)));
         names.extend(
             sources()
                 .into_iter()
