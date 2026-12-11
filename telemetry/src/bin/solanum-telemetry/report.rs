@@ -12,7 +12,7 @@ use solanum_telemetry::names::Names;
 use solanum_telemetry::pack::{self, Part};
 use solanum_telemetry::{report, time};
 
-use crate::{helper, why};
+use crate::{helper, reason, why};
 
 const TICK: Duration = Duration::from_millis(100);
 
@@ -113,9 +113,9 @@ fn root_parts(asked: &Asked, steps: &Steps, gathered: &mut Gathered) -> Result<(
     let mut events = match helper("gather", "report", &[scope]) {
         Ok(events) => events,
         Err(error) => {
-            let note = left_out(&error.to_string());
-            steps.say(Kind::Warn, &note);
-            gathered.notes.push(note);
+            steps.say(Kind::Warn, &left_out(&error.to_string()));
+            let fixed = t("The helper couldn't be started", &[]);
+            gathered.notes.push(left_out(&fixed));
             return Ok(());
         }
     };
@@ -167,9 +167,8 @@ fn root_parts(asked: &Asked, steps: &Steps, gathered: &mut Gathered) -> Result<(
         return Err(steps.stopped());
     }
     if !ending.ok() {
-        let note = left_out(&told.unwrap_or_else(|| why(&ending)));
-        steps.say(Kind::Skip, &note);
-        gathered.notes.push(note);
+        steps.say(Kind::Skip, &left_out(&told.unwrap_or_else(|| why(&ending))));
+        gathered.notes.push(left_out(&reason(&ending)));
     }
     Ok(())
 }
@@ -256,6 +255,9 @@ pub fn run(rest: &[&str]) -> ExitCode {
     let mut parts = gathered.parts;
     if !asked.raw {
         let names = Names::new(unsafe { libc::getuid() }, &gathered.wifi);
+        for note in &mut gathered.notes {
+            *note = names.hide(&mask::hide(note));
+        }
         if !names.knows_you() {
             gathered.notes.push(t(
                 "Your account isn't known here, so the masks can't hide its name.",

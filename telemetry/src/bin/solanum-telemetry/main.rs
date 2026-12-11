@@ -49,6 +49,13 @@ pub fn why(ending: &Ending) -> String {
     }
 }
 
+pub fn reason(ending: &Ending) -> String {
+    match ending.code {
+        Some(DISMISSED | NOT_ALLOWED) => why(ending),
+        _ => t("The helper stopped", &[]),
+    }
+}
+
 fn code(ending: &Ending) -> ExitCode {
     let code = ending
         .code
