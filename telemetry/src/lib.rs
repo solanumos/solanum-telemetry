@@ -1,5 +1,6 @@
 pub mod accounts;
 pub mod crash;
+pub mod folder;
 pub mod journal;
 pub mod settings;
 pub mod time;
