@@ -1,0 +1,10 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ] && [ -n "$2" ] && [ -d /run/systemd/system ]; then
+  systemctl --system daemon-reload || true
+  systemctl try-restart solanum-crash-logs.service || true
+  for user in $(loginctl list-users --no-legend 2>/dev/null | awk '{ print $2 }'); do
+    systemctl --user --machine="$user@" daemon-reload || true
+    systemctl --user --machine="$user@" try-restart solanum-crashes.service || true
+  done
+fi
