@@ -26,6 +26,11 @@ static TOKENS: LazyLock<Regex> = LazyLock::new(|| {
         r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|xox[abposr]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|sk_live_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{35}|npm_[A-Za-z0-9]{36,}|hf_[A-Za-z0-9]{30,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*)|\b(SHA256:)[A-Za-z0-9+/]{16,}={0,2}|\b(MD5:)[0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){15}",
     )
 });
+static KEYS: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(
+        r"(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\z)",
+    )
+});
 static UUID: LazyLock<Regex> = LazyLock::new(|| {
     pattern(r"(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b")
 });
@@ -187,6 +192,10 @@ pub fn credentials(text: &str) -> String {
     hidden
 }
 
+pub fn keys(text: &str) -> String {
+    KEYS.replace_all(text, HIDDEN).into_owned()
+}
+
 pub fn tokens(text: &str) -> String {
     let text = LOGIN.replace_all(text, format!("${{1}}{HIDDEN}@"));
     let text = QUERY.replace_all(&text, format!("${{1}}{HIDDEN}"));
@@ -199,6 +208,6 @@ pub fn tokens(text: &str) -> String {
 }
 
 pub fn hide(text: &str) -> String {
-    let text = tokens(&credentials(&log::redact(text)));
+    let text = tokens(&credentials(&log::redact(&keys(text))));
     ipv4(&ipv6(&hardware(&ids(&details(&text)))))
 }
