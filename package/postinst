@@ -11,8 +11,9 @@ if [ "$1" = configure ] && [ -n "$2" ] && [ -z "${DPKG_ROOT:-}" ] && [ -d /run/s
   for uid in $(systemctl list-units --no-legend --plain 'user@*.service' 2>/dev/null |
     awk '$4 == "running" && $1 ~ /^user@[0-9]+\.service$/ { gsub(/[^0-9]/, "", $1); print $1 }'); do
     systemctl kill --kill-whom=main --signal=SIGHUP "user@$uid.service" || true
-    if allowed solanum-crashes.service; then
-      setpriv --reuid="$uid" --regid="$(id -g "$uid")" --clear-groups setsid -w env -i PATH="$PATH" \
+    gid=$(getent passwd "$uid" | cut -d: -f4)
+    if [ -n "$gid" ] && allowed solanum-crashes.service; then
+      setpriv --reuid="$uid" --regid="$gid" --clear-groups setsid -w env -i PATH="$PATH" \
         XDG_RUNTIME_DIR="/run/user/$uid" systemctl --user --no-block try-restart solanum-crashes.service \
         </dev/null >/dev/null 2>&1 || true
     fi
