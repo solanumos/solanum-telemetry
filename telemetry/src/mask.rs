@@ -31,6 +31,11 @@ static KEYS: LazyLock<Regex> = LazyLock::new(|| {
         r"(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\z)",
     )
 });
+static KEY_END: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(
+        r"(?m)^((?:[^\n]*[ \t])?)(?:[A-Za-z0-9+/=]{16,}[ \t\r]*\n(?:[^\n]*[ \t])?)*(?:[A-Za-z0-9+/=]+[ \t\r]*\n(?:[^\n]*[ \t])?){0,2}[^\n]*?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----",
+    )
+});
 static UUID: LazyLock<Regex> = LazyLock::new(|| {
     pattern(r"(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b")
 });
@@ -193,7 +198,10 @@ pub fn credentials(text: &str) -> String {
 }
 
 pub fn keys(text: &str) -> String {
-    KEYS.replace_all(text, HIDDEN).into_owned()
+    let text = KEYS.replace_all(text, HIDDEN);
+    KEY_END
+        .replace_all(&text, format!("${{1}}{HIDDEN}"))
+        .into_owned()
 }
 
 pub fn tokens(text: &str) -> String {
