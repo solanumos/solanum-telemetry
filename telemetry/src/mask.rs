@@ -15,7 +15,7 @@ static DETAILS: LazyLock<Regex> = LazyLock::new(|| {
 });
 static CREDENTIALS: LazyLock<Regex> = LazyLock::new(|| {
     pattern(
-        r#"(?i)(token|api[_-]?key|access[_-]?key|private[_-]?key|session[_-]?id|authorization|cookie|credentials?|auth)["']?(?:\s*[:=]|\s+[a-z0-9_+-][a-z0-9._~+/=-]{15,})|\b(bearer)\s"#,
+        r#"(?i)(token|api[_-]?key|access[_-]?key|private[_-]?key|session[_-]?id|authorization|cookie|credentials?|auth)["']?(?:\s*[:=]|\s+[a-z0-9_+-][a-z0-9._~+/=-]{15,})|(?:\b|_)(passwd|pass|pwd)["']?\s*=\s*[^\s/~]|\b(bearer)\s"#,
     )
 });
 static LOGIN: LazyLock<Regex> =
@@ -171,8 +171,10 @@ pub fn credentials(text: &str) -> String {
             continue;
         };
         let end = found
-            .get(1)
-            .or_else(|| found.get(2))
+            .iter()
+            .skip(1)
+            .flatten()
+            .next()
             .map_or(0, |word| word.end());
         hidden.push_str(&line[..end]);
         hidden.push(' ');
