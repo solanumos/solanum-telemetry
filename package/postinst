@@ -1,12 +1,19 @@
 #!/bin/sh
 set -e
+allowed() {
+  [ ! -x /usr/sbin/policy-rc.d ] || /usr/sbin/policy-rc.d "$1" try-restart || [ $? -ne 101 ]
+}
 if [ "$1" = configure ] && [ -n "$2" ] && [ -z "${DPKG_ROOT:-}" ] && [ -d /run/systemd/system ]; then
   systemctl --system daemon-reload || true
-  systemctl --no-block try-restart solanum-crash-logs.service || true
+  if allowed solanum-crash-logs.service; then
+    systemctl --no-block try-restart solanum-crash-logs.service || true
+  fi
   for uid in $(systemctl list-units --no-legend --plain 'user@*.service' 2>/dev/null |
     awk '$4 == "running" && $1 ~ /^user@[0-9]+\.service$/ { gsub(/[^0-9]/, "", $1); print $1 }'); do
     systemctl kill --kill-whom=main --signal=SIGHUP "user@$uid.service" || true
-    setpriv --reuid="$uid" --regid="$(id -g "$uid")" --clear-groups env XDG_RUNTIME_DIR="/run/user/$uid" \
-      systemctl --user --no-block try-restart solanum-crashes.service || true
+    if allowed solanum-crashes.service; then
+      setpriv --reuid="$uid" --regid="$(id -g "$uid")" --clear-groups env XDG_RUNTIME_DIR="/run/user/$uid" \
+        systemctl --user --no-block try-restart solanum-crashes.service || true
+    fi
   done
 fi
