@@ -15,7 +15,7 @@ static DETAILS: LazyLock<Regex> = LazyLock::new(|| {
 });
 static CREDENTIALS: LazyLock<Regex> = LazyLock::new(|| {
     pattern(
-        r#"(?i)(token|api[_-]?key|access[_-]?key|private[_-]?key|session[_-]?id|authorization|cookie|credentials?|auth)["']?\s*[:=]|\b(bearer)\s"#,
+        r#"(?i)(token|api[_-]?key|access[_-]?key|private[_-]?key|session[_-]?id|authorization|cookie|credentials?|auth)["']?(?:\s*[:=]|\s+[a-z0-9_+-][a-z0-9._~+/=-]{15,})|\b(bearer)\s"#,
     )
 });
 static LOGIN: LazyLock<Regex> =
