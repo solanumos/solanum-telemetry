@@ -1,0 +1,28 @@
+[Unit]
+Description=Keep what went wrong on this computer, for root alone
+After=systemd-journal-flush.service
+
+[Service]
+ExecStart=/usr/lib/solanum/crash-logs
+Restart=on-failure
+RestartSec=30
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=256M
+CPUQuota=50%
+LogsDirectory=solanum/crash-logs
+LogsDirectoryMode=0700
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_CHOWN CAP_FOWNER
+NoNewPrivileges=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+
+[Install]
+WantedBy=multi-user.target

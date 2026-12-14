@@ -1,0 +1,13 @@
+[Unit]
+Description=Tell you when a program of yours stops unexpectedly
+PartOf=graphical-session.target
+After=graphical-session.target
+ConditionUser=!@system
+
+[Service]
+ExecStart=/usr/lib/solanum/crashes
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=solanum-session.target
