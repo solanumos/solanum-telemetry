@@ -14,7 +14,7 @@ use solanum_common::words::t;
 use solanum_telemetry::settings::Settings;
 use solanum_telemetry::time;
 
-use crate::{helper, why};
+use crate::{root, why};
 
 const DAYS: [u64; 4] = [7, 30, 90, 365];
 const SPACE: [u64; 5] = [50, 100, 250, 500, 1000];
@@ -77,11 +77,7 @@ fn make(screen: &mut Screen) {
 
 fn change(screen: &mut Screen, action: &str, verb: &str, args: &[&str]) {
     *LOGS.lock().unwrap_or_else(PoisonError::into_inner) = None;
-    let events = match helper(action, verb, args) {
-        Ok(events) => events,
-        Err(error) => return screen.notice(&error.to_string()),
-    };
-    match screen.follow(&t("Crash logs", &[]), events) {
+    match screen.follow_root(&t("Crash logs", &[]), root(action, verb, args)) {
         Ok(ending) if ending.ok() => {}
         Ok(ending) => screen.notice(&why(&ending)),
         Err(error) => screen.notice(&error.to_string()),

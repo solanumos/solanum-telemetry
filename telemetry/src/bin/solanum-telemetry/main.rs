@@ -7,7 +7,7 @@ use std::process::ExitCode;
 
 use serde_json::{Value, json};
 use solanum_common::events::{self, Ending, Events, Kind};
-use solanum_common::privilege::{self, DISMISSED, NOT_ALLOWED};
+use solanum_common::privilege::{self, DISMISSED, NOT_ALLOWED, Root};
 use solanum_common::words::{self, t};
 use solanum_common::{log, run, tui};
 use solanum_telemetry::folder;
@@ -32,13 +32,17 @@ pub struct Listed {
     pub text: Option<String>,
 }
 
-pub fn helper(action: &str, verb: &str, args: &[&str]) -> io::Result<Events> {
+pub fn root(action: &str, verb: &str, args: &[&str]) -> Root {
     let root = privilege::root("telemetry").verb(verb, args);
     if action == verb {
-        root.run()
+        root
     } else {
-        root.action(action).run()
+        root.action(action)
     }
+}
+
+pub fn helper(action: &str, verb: &str, args: &[&str]) -> io::Result<Events> {
+    root(action, verb, args).run()
 }
 
 pub fn why(ending: &Ending) -> String {
