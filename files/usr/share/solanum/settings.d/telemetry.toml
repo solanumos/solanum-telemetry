@@ -1,0 +1,129 @@
+[[row]]
+name = "check.report"
+page = "check"
+section = "Check"
+after = "check.findings"
+label = "Make a problem report"
+help = "One zip of the logs and the crash logs, with addresses masked and names hidden. Nothing is sent: read it, then attach it yourself"
+keywords = ["bug", "issue", "logs", "zip", "telemetry", "crash", "support"]
+kind = "button"
+press = "Make it"
+run = ["solanum-telemetry", "report", "--events"]
+events = true
+
+[[row]]
+name = "check.keep"
+page = "check"
+section = "Check"
+after = "check.report"
+label = "Keep crash logs"
+help = "On this computer, for root alone. Turned off, the ones kept so far are deleted"
+keywords = ["crash", "logs", "privacy", "telemetry"]
+kind = "toggle"
+whose = "computer"
+get = ["solanum-telemetry", "keep", "--json"]
+field = "keep"
+
+[[row.choice]]
+value = "yes"
+run = ["solanum-telemetry", "keep", "on"]
+
+[[row.choice]]
+value = "no"
+run = ["solanum-telemetry", "keep", "off"]
+
+[[row]]
+name = "check.days"
+page = "check"
+section = "Check"
+after = "check.keep"
+label = "Delete them after"
+help = "The oldest go first"
+keywords = ["crash", "logs", "days", "how long"]
+kind = "choice"
+whose = "computer"
+when = ["check.keep=yes"]
+get = ["solanum-telemetry", "keep", "--json"]
+field = "days"
+set = ["solanum-telemetry", "keep", "days"]
+
+[[row.choice]]
+value = "7"
+label = "A week"
+
+[[row.choice]]
+value = "14"
+label = "2 weeks"
+
+[[row.choice]]
+value = "30"
+label = "30 days"
+
+[[row.choice]]
+value = "90"
+label = "90 days"
+
+[[row.choice]]
+value = "365"
+label = "A year"
+
+[[row]]
+name = "check.space"
+page = "check"
+section = "Check"
+after = "check.days"
+label = "Room for them"
+help = "When they take more, the oldest go first"
+keywords = ["crash", "logs", "disk", "space", "size"]
+kind = "choice"
+whose = "computer"
+when = ["check.keep=yes"]
+get = ["solanum-telemetry", "keep", "--json"]
+field = "space"
+set = ["solanum-telemetry", "keep", "space"]
+
+[[row.choice]]
+value = "50"
+label = "50 MB"
+
+[[row.choice]]
+value = "100"
+label = "100 MB"
+
+[[row.choice]]
+value = "250"
+label = "250 MB"
+
+[[row.choice]]
+value = "500"
+label = "500 MB"
+
+[[row.choice]]
+value = "1000"
+label = "1 GB"
+
+[[row]]
+name = "check.forget"
+page = "check"
+section = "Check"
+after = "check.space"
+label = "Delete the kept crash logs"
+help = "All of them, now. Keeping new ones goes on"
+keywords = ["crash", "logs", "delete", "privacy"]
+kind = "button"
+press = "Delete"
+when = ["check.keep=yes"]
+run = ["solanum-telemetry", "forget", "--events"]
+events = true
+
+[[row]]
+name = "check.crashes"
+page = "check"
+section = "Check"
+after = "check.forget"
+label = "Read the crash logs"
+help = "Each start's errors and failed services, each crash and each login's Sway log, in a terminal"
+keywords = ["crash", "logs", "journal", "kept"]
+kind = "button"
+press = "Read"
+run = ["x-terminal-emulator", "-e", "solanum-telemetry", "--tui"]
