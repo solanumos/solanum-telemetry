@@ -1,20 +1,20 @@
 [[row]]
 name = "check.report"
 page = "check"
-section = "Check"
+section = "Report"
 after = "check.findings"
-label = "Make a problem report"
-help = "One zip of the logs and the crash logs, with addresses masked and names hidden. Nothing is sent: read it, then attach it yourself"
+label = "Problem report"
+help = "One zip of the logs, with addresses masked and names hidden. Nothing is sent: read it, then attach it yourself"
 keywords = ["bug", "issue", "logs", "zip", "telemetry", "crash", "support"]
 kind = "button"
-press = "Make it"
+press = "Make a report"
 run = ["solanum-telemetry", "report", "--events"]
 events = true
 
 [[row]]
 name = "check.keep"
 page = "check"
-section = "Check"
+section = "Crash logs"
 after = "check.report"
 label = "Keep crash logs"
 help = "On this computer, for root alone. Turned off, the ones kept so far are deleted"
@@ -35,7 +35,7 @@ run = ["solanum-telemetry", "keep", "off"]
 [[row]]
 name = "check.days"
 page = "check"
-section = "Check"
+section = "Crash logs"
 after = "check.keep"
 label = "Delete them after"
 help = "The oldest go first"
@@ -70,7 +70,7 @@ label = "A year"
 [[row]]
 name = "check.space"
 page = "check"
-section = "Check"
+section = "Crash logs"
 after = "check.days"
 label = "Room for them"
 help = "When they take more, the oldest go first"
@@ -105,7 +105,7 @@ label = "1 GB"
 [[row]]
 name = "check.forget"
 page = "check"
-section = "Check"
+section = "Crash logs"
 after = "check.space"
 label = "Delete the kept crash logs"
 help = "All of them, now. Keeping new ones goes on"
@@ -119,7 +119,7 @@ events = true
 [[row]]
 name = "check.crashes"
 page = "check"
-section = "Check"
+section = "Crash logs"
 after = "check.forget"
 label = "Read the crash logs"
 help = "Each start's errors and failed services, each crash and each login's Sway log, in a terminal"
