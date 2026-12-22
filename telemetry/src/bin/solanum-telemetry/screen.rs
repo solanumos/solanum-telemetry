@@ -9,6 +9,7 @@ use std::time::{Duration, SystemTime};
 
 use serde_json::Value;
 use solanum_common::paths;
+use solanum_common::status::Status;
 use solanum_common::tui::{self, Page, Row, Screen};
 use solanum_common::words::t;
 use solanum_telemetry::settings::Settings;
@@ -64,14 +65,14 @@ fn make(screen: &mut Screen) {
     let since = SystemTime::now() - Duration::from_secs(1);
     match screen.hand(me().arg("report").arg("--to").arg(&home)) {
         Ok(status) if status.success() => match newest(&home, since) {
-            Some(path) => screen.notice(&t(
-                "Saved %s. Read it before you post it.",
-                &[&path.display()],
-            )),
-            None => screen.notice(&t("The report is made", &[])),
+            Some(path) => screen.told(
+                Status::Pass,
+                &t("Saved %s. Read it before you post it.", &[&path.display()]),
+            ),
+            None => screen.told(Status::Pass, &t("The report is made", &[])),
         },
-        Ok(_) => screen.notice(&t("The report couldn't be made", &[])),
-        Err(error) => screen.notice(&error.to_string()),
+        Ok(_) => screen.told(Status::Fail, &t("The report couldn't be made", &[])),
+        Err(error) => screen.told(Status::Fail, &error.to_string()),
     }
 }
 
@@ -79,8 +80,8 @@ fn change(screen: &mut Screen, action: &str, verb: &str, args: &[&str]) {
     *LOGS.lock().unwrap_or_else(PoisonError::into_inner) = None;
     match screen.follow_root(&t("Crash logs", &[]), root(action, verb, args)) {
         Ok(ending) if ending.ok() => {}
-        Ok(ending) => screen.notice(&why(&ending)),
-        Err(error) => screen.notice(&error.to_string()),
+        Ok(ending) => screen.told(Status::Fail, &why(&ending)),
+        Err(error) => screen.told(Status::Fail, &error.to_string()),
     }
 }
 
@@ -88,14 +89,14 @@ fn read(screen: &mut Screen) -> Option<Vec<Log>> {
     let (ok, text) = match captured(screen, &["crashes", "--json", "--logs"]) {
         Ok(found) => found,
         Err(error) => {
-            screen.notice(&error.to_string());
+            screen.told(Status::Fail, &error.to_string());
             return None;
         }
     };
     let all = match serde_json::from_str::<Value>(&text) {
         Ok(Value::Array(all)) if ok => all,
         _ => {
-            screen.notice(&t("The crash logs can't be read", &[]));
+            screen.told(Status::Fail, &t("The crash logs can't be read", &[]));
             return None;
         }
     };
@@ -138,8 +139,8 @@ fn look(screen: &mut Screen) {
         if log.text.is_none() {
             match captured(screen, &["show", &log.name]) {
                 Ok((true, text)) => log.text = Some(text),
-                Ok(_) => screen.notice(&t("The crash log can't be read", &[])),
-                Err(error) => screen.notice(&error.to_string()),
+                Ok(_) => screen.told(Status::Fail, &t("The crash log can't be read", &[])),
+                Err(error) => screen.told(Status::Fail, &error.to_string()),
             }
         }
         if let Some(text) = &log.text {
