@@ -179,13 +179,13 @@ fn rows() -> Vec<Row> {
         .map(|(v, l)| (v.as_str(), l.as_str()))
         .collect();
     vec![
-        Row::button(&t("Make a report", &[]), &t("Make", &[]))
+        Row::button(&t("Make a report", &[]), &t("Make it", &[]))
             .help(&t(
                 "One zip in your home folder, with addresses masked and titles and serial numbers hidden. Nothing is sent.",
                 &[],
             ))
             .on_change(|_, screen| make(screen)),
-        Row::button(&t("Kept crash logs", &[]), &t("Look", &[]))
+        Row::button(&t("Kept crash logs", &[]), &t("Open", &[]))
             .on_change(|_, screen| look(screen)),
         Row::toggle(&t("Keep crash logs", &[]), settings.on)
             .help(&t(
