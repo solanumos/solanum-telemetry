@@ -156,8 +156,8 @@ fn forget(screen: &mut Screen) {
         &[],
     )];
     let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
-    let yes = t("Forget them", &[]);
-    if let Ok(true) = screen.confirm(&t("Forget the kept crash logs?", &[]), &lines, &yes) {
+    let yes = t("Delete them", &[]);
+    if let Ok(true) = screen.confirm(&t("Delete the kept crash logs?", &[]), &lines, &yes) {
         change(screen, "forget", "forget", &[]);
     }
 }
@@ -197,9 +197,9 @@ fn rows() -> Vec<Row> {
             }),
         Row::choice(&t("Delete them after", &[]), &days, &settings.days.to_string())
             .on_change(|value, screen| change(screen, "keep", "days", &[value])),
-        Row::choice(&t("Space for them", &[]), &space, &settings.space.to_string())
+        Row::choice(&t("Room for them", &[]), &space, &settings.space.to_string())
             .on_change(|value, screen| change(screen, "keep", "space", &[value])),
-        Row::button(&t("Forget them", &[]), &t("Forget", &[]))
+        Row::button(&t("Delete the kept ones", &[]), &t("Delete", &[]))
             .on_change(|_, screen| forget(screen)),
     ]
 }
