@@ -8,12 +8,11 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use serde_json::Value;
-use solanum_common::paths;
 use solanum_common::status::Status;
 use solanum_common::tui::{self, Page, Row, Screen};
 use solanum_common::words::t;
+use solanum_common::{paths, print};
 use solanum_telemetry::settings::Settings;
-use solanum_telemetry::time;
 
 use crate::{root, why};
 
@@ -22,7 +21,8 @@ const SPACE: [u64; 5] = [50, 100, 250, 500, 1000];
 
 struct Log {
     name: String,
-    label: String,
+    what: String,
+    when: String,
     text: Option<String>,
 }
 
@@ -105,15 +105,48 @@ fn read(screen: &mut Screen) -> Option<Vec<Log>> {
         let (Some(name), Some(kind)) = (one["name"].as_str(), one["kind"].as_str()) else {
             continue;
         };
-        let when = one["when"].as_i64().unwrap_or(0).saturating_mul(1_000_000);
-        let what = one["program"].as_str().unwrap_or(kind);
+        let what = match (one["program"].as_str(), kind) {
+            (Some(program), _) => program.to_string(),
+            (None, "start") => t("Start of the computer", &[]),
+            (None, "session") => t("Login", &[]),
+            (None, kind) => kind.to_string(),
+        };
         logs.push(Log {
             name: name.to_string(),
-            label: format!("{}  {what}", time::local(time::from_micros(when))),
+            what,
+            when: print::when(one["when"].as_i64().unwrap_or(0)),
             text: one["text"].as_str().map(String::from),
         });
     }
     Some(logs)
+}
+
+fn open_log(screen: &mut Screen, at: usize) {
+    let mut cached = LOGS.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(log) = cached.as_mut().and_then(|logs| logs.get_mut(at)) else {
+        return;
+    };
+    if log.text.is_none() {
+        match captured(screen, &["show", &log.name]) {
+            Ok((true, text)) => log.text = Some(text),
+            Ok(_) => screen.told(Status::Fail, &t("The crash log can't be read", &[])),
+            Err(error) => screen.told(Status::Fail, &error.to_string()),
+        }
+    }
+    if let Some(text) = &log.text {
+        let lines: Vec<String> = text.lines().map(String::from).collect();
+        let _ = screen.view(&format!("{}  {}", log.what, log.when), &lines);
+    }
+}
+
+fn log_rows() -> Vec<Row> {
+    let cached = LOGS.lock().unwrap_or_else(PoisonError::into_inner);
+    let logs = cached.iter().flatten().enumerate();
+    logs.map(|(at, log)| {
+        let row = Row::opens(&log.what).detail(&log.when);
+        row.on_change(move |_, screen| open_log(screen, at))
+    })
+    .collect()
 }
 
 fn look(screen: &mut Screen) {
@@ -121,32 +154,16 @@ fn look(screen: &mut Screen) {
     if cached.is_none() {
         *cached = read(screen);
     }
-    let Some(logs) = cached.as_mut() else {
-        return;
-    };
-    if logs.is_empty() {
-        return screen.notice(&t("No crash logs are kept", &[]));
+    let kept = cached.as_ref().map(Vec::len);
+    drop(cached);
+    match kept {
+        None => return,
+        Some(0) => return screen.notice(&t("No crash logs are kept", &[])),
+        Some(_) => {}
     }
-    let title = t("Kept crash logs", &[]);
-    loop {
-        let items: Vec<&str> = logs.iter().map(|log| log.label.as_str()).collect();
-        let Ok(Some(picked)) = screen.choose(&title, &[], &items) else {
-            return;
-        };
-        let Some(log) = logs.iter_mut().find(|log| log.label == picked) else {
-            return;
-        };
-        if log.text.is_none() {
-            match captured(screen, &["show", &log.name]) {
-                Ok((true, text)) => log.text = Some(text),
-                Ok(_) => screen.told(Status::Fail, &t("The crash log can't be read", &[])),
-                Err(error) => screen.told(Status::Fail, &error.to_string()),
-            }
-        }
-        if let Some(text) = &log.text {
-            let lines: Vec<String> = text.lines().map(String::from).collect();
-            let _ = screen.view(&log.name, &lines);
-        }
+    let page = Page::new(&t("Kept crash logs", &[])).fill(log_rows);
+    if let Err(error) = screen.open(page) {
+        screen.told(Status::Fail, &error.to_string());
     }
 }
 
