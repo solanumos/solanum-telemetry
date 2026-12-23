@@ -78,7 +78,7 @@ fn make(screen: &mut Screen) {
 
 fn change(screen: &mut Screen, action: &str, verb: &str, args: &[&str]) {
     *LOGS.lock().unwrap_or_else(PoisonError::into_inner) = None;
-    match screen.follow_root(&t("Crash logs", &[]), root(action, verb, args)) {
+    match screen.change(&t("Crash logs", &[]), root(action, verb, args)) {
         Ok(ending) if ending.ok() => {}
         Ok(ending) => screen.told(Status::Fail, &why(&ending)),
         Err(error) => screen.told(Status::Fail, &error.to_string()),
@@ -151,13 +151,14 @@ fn look(screen: &mut Screen) {
 }
 
 fn forget(screen: &mut Screen) {
-    let lines = [t(
-        "Every account's kept crash logs go. What goes wrong next is kept as before.",
-        &[],
-    )];
+    let ask = t("Delete every kept crash log?", &[]);
+    let lines = [
+        t("Every account's go, and it can't be undone.", &[]),
+        t("What goes wrong next is kept as before.", &[]),
+    ];
     let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
     let yes = t("Delete them", &[]);
-    if let Ok(true) = screen.confirm(&t("Delete the kept crash logs?", &[]), &lines, &yes) {
+    if let Ok(true) = screen.confirm(&ask, &lines, &yes) {
         change(screen, "forget", "forget", &[]);
     }
 }
@@ -181,31 +182,56 @@ fn rows() -> Vec<Row> {
     vec![
         Row::button(&t("Make a report", &[]), &t("Make it", &[]))
             .help(&t(
-                "One zip in your home folder, with addresses masked and titles and serial numbers hidden. Nothing is sent.",
+                "One zip in your home folder, with addresses masked and names hidden",
                 &[],
             ))
             .on_change(|_, screen| make(screen)),
-        Row::button(&t("Kept crash logs", &[]), &t("Open", &[]))
-            .on_change(|_, screen| look(screen)),
-        Row::toggle(&t("Keep crash logs", &[]), settings.on)
+        Row::heading(&t("Crash logs", &[])),
+        Row::opens(&t("Read the kept ones", &[]))
+            .keywords(&["crash", "logs"])
             .help(&t(
-                "Each start's kernel errors and failed services, each crash and each login's Sway log, for root alone",
+                "Each start's errors and failed services, each crash, each login's Sway log",
+                &[],
+            ))
+            .on_change(|_, screen| look(screen)),
+        Row::toggle(&t("Keep them", &[]), settings.on)
+            .help(&t(
+                "On this computer, for root alone. Turned off, the ones kept so far go",
                 &[],
             ))
             .on_change(|value, screen| {
-                change(screen, "keep", if value == "yes" { "on" } else { "off" }, &[]);
+                change(
+                    screen,
+                    "keep",
+                    if value == "yes" { "on" } else { "off" },
+                    &[],
+                );
             }),
-        Row::choice(&t("Delete them after", &[]), &days, &settings.days.to_string())
-            .on_change(|value, screen| change(screen, "keep", "days", &[value])),
-        Row::choice(&t("Room for them", &[]), &space, &settings.space.to_string())
-            .on_change(|value, screen| change(screen, "keep", "space", &[value])),
+        Row::choice(
+            &t("Delete them after", &[]),
+            &days,
+            &settings.days.to_string(),
+        )
+        .help(&t("The oldest go first", &[]))
+        .on_change(|value, screen| change(screen, "keep", "days", &[value])),
+        Row::choice(
+            &t("Room for them", &[]),
+            &space,
+            &settings.space.to_string(),
+        )
+        .help(&t("When they take more, the oldest go first", &[]))
+        .on_change(|value, screen| change(screen, "keep", "space", &[value])),
         Row::button(&t("Delete the kept ones", &[]), &t("Delete", &[]))
+            .help(&t("All of them, now. Keeping new ones goes on", &[]))
             .on_change(|_, screen| forget(screen)),
     ]
 }
 
 pub fn open() -> ExitCode {
-    let page = Page::new(&t("Crash logs and reports", &[])).fill(rows);
+    let about = "Nothing is sent: a report is yours to read, and to send yourself";
+    let page = Page::new(&t("Crash logs and reports", &[]))
+        .about(&t(about, &[]))
+        .fill(rows);
     match tui::run(page) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
