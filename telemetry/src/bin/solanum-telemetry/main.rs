@@ -7,6 +7,7 @@ use std::process::ExitCode;
 
 use serde_json::{Value, json};
 use solanum_common::events::{self, Ending, Events, Kind};
+use solanum_common::print::{self, Told};
 use solanum_common::privilege::{self, DISMISSED, NOT_ALLOWED, Root};
 use solanum_common::words::{self, t};
 use solanum_common::{log, run, tui};
@@ -89,17 +90,21 @@ fn working(events: Events, relayed: bool) -> ExitCode {
     }
     let mut events = events;
     let mut told = false;
+    let mut out = Told::new();
     for event in events.by_ref() {
+        told |= event.kind == Kind::Fail;
+        if out.heard(&event) {
+            continue;
+        }
         match event.kind {
             Kind::Ok | Kind::Done | Kind::Note | Kind::Text => println!("{}", event.text),
-            Kind::Warn | Kind::Fail => {
-                eprintln!("{}", event.text);
-                told |= event.kind == Kind::Fail;
-            }
+            Kind::Warn | Kind::Fail => eprintln!("{}", event.text),
             _ => {}
         }
     }
-    finish(&events.end(), told)
+    let ending = events.end();
+    out.end(ending.ok());
+    finish(&ending, told)
 }
 
 fn run_helper(action: &str, verb: &str, args: &[&str], relayed: bool) -> ExitCode {
@@ -191,11 +196,20 @@ fn crashes(json: bool, logs: bool) -> ExitCode {
     }
     if all.is_empty() {
         println!("{}", t("No crash logs are kept.", &[]));
+        return ExitCode::SUCCESS;
     }
-    for one in &all {
-        let when = time::local(time::from_micros(one.when.saturating_mul(1_000_000)));
-        let size = one.size.div_ceil(1024);
-        println!("{when}  {:<8} {size:>6} KB  {}", one.kind, one.name);
+    let rows = all.iter().map(|one| {
+        let when = match print::lit() {
+            true => print::when(one.when),
+            false => time::local(time::from_micros(one.when.saturating_mul(1_000_000))),
+        };
+        let size = format!("{:>6} KB", one.size.div_ceil(1024));
+        vec![when, one.kind.clone(), size, one.name.clone()]
+    });
+    print::columns(0, &rows.collect::<Vec<_>>());
+    if print::lit() {
+        println!();
+        print::aside(0, &t("solanum-telemetry show NAME reads one", &[]));
     }
     ExitCode::SUCCESS
 }
@@ -243,9 +257,12 @@ fn kept(json: bool) -> ExitCode {
     } else {
         t("off", &[])
     };
-    println!("{}", t("Keep crash logs: %s", &[&on]));
-    println!("{}", t("Delete them after: %d days", &[&settings.days]));
-    println!("{}", t("Space for them: %d MB", &[&settings.space]));
+    let rows = [
+        (t("Keep crash logs", &[]), on),
+        (t("Delete them after", &[]), t("%d days", &[&settings.days])),
+        (t("Room for them", &[]), t("%d MB", &[&settings.space])),
+    ];
+    print::pairs(0, &rows);
     ExitCode::SUCCESS
 }
 
