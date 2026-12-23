@@ -15,15 +15,27 @@ static DETAILS: LazyLock<Regex> = LazyLock::new(|| {
 });
 static CREDENTIALS: LazyLock<Regex> = LazyLock::new(|| {
     pattern(
-        r#"(?i)(token|api[_-]?key|access[_-]?key|private[_-]?key|session[_-]?id|authorization|cookie|credentials?|auth)["']?(?:\s*[:=]|\s+[a-z0-9_+-][a-z0-9._~+/=-]{15,})|(?:\b|_)(passwd|pass|pwd)["']?\s*=\s*[^\s/~]|\b(bearer)\s"#,
+        r#"(?i)(token|api[_-]?key|access[_-]?key|private[_-]?key|session[_-]?id|authorization|cookie|credentials?|auth)["']?\s*[:=]|\b(bearer)\s"#,
     )
 });
+static VALUES: LazyLock<Regex> = LazyLock::new(|| {
+    let value = r#"(?:"[^"\n]*(?:"|$)|'[^'\n]*(?:'|$)|[^\s/~]\S*)"#;
+    pattern(&format!(
+        r#"(?im)((?:\b|_)(?:token|api[_-]?key|access[_-]?key|private[_-]?key|session[_-]?id|authorization|cookie|credentials?|auth))["']?\s+["']?[a-z0-9_+-][a-z0-9._~+/=-]{{15,}}["']?|((?:\b|_)(?:passwd|pass|pwd))["']?\s*=\s*{value}|(["'](?:passwd|pass|pwd)["'])\s*:\s*{value}|(--pass)\s+{value}"#
+    ))
+});
+static COMMAND: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"\b(COMMAND=[^\s\]]+)[ \t]+[^\s;][^\n]*"));
 static LOGIN: LazyLock<Regex> =
-    LazyLock::new(|| pattern(r"(?i)\b([a-z][a-z0-9+.-]*://)[^\s/@:]+(?::[^\s/@]*)?@"));
-static QUERY: LazyLock<Regex> = LazyLock::new(|| pattern(r#"(?i)([?&](?:code|sig)=)[^&#\s"']+"#));
+    LazyLock::new(|| pattern(r"(?i)\b([a-z][a-z0-9+.-]*://)[^\s/@:]*(?::[^\s/@]*)?@"));
+static QUERY: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(
+        r#"(?i)([?&](?:code|sig)=)[^&#\s"']{8,}|([?&](?:x-amz-|x-goog-)?signature=)[^&#\s"']+|(\bhooks\.slack\.com/[a-z]+/|\bdiscord(?:app)?\.com/api/webhooks/)[^\s"'<>]+"#,
+    )
+});
 static TOKENS: LazyLock<Regex> = LazyLock::new(|| {
     pattern(
-        r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|xox[abposr]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|sk_live_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{35}|npm_[A-Za-z0-9]{36,}|hf_[A-Za-z0-9]{30,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*)|\b(SHA256:)[A-Za-z0-9+/]{16,}={0,2}|\b(MD5:)[0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){15}",
+        r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glp(?:at|tt)-[A-Za-z0-9_-]{20,}|xox[abposr]-[A-Za-z0-9-]{10,}|xapp-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|[rs]k_live_[A-Za-z0-9]{16,}|whsec_[A-Za-z0-9+/=]{20,}|AIza[0-9A-Za-z_-]{35}|ya29\.[A-Za-z0-9_-]{20,}|npm_[A-Za-z0-9]{36,}|pypi-[A-Za-z0-9_-]{50,}|hf_[A-Za-z0-9]{30,}|hvs\.[A-Za-z0-9_-]{20,}|SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}|dop_v1_[0-9a-f]{40,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*)|\b(SHA256:)[A-Za-z0-9+/]{16,}={0,2}|\b(MD5:)[0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){15}|\b(bot)[0-9]{6,}:[A-Za-z0-9_-]{30,}",
     )
 });
 static KEYS: LazyLock<Regex> = LazyLock::new(|| {
@@ -174,7 +186,16 @@ pub fn hardware(text: &str) -> String {
         .into_owned()
 }
 
+fn named(text: &str, rule: &Regex, gap: &str) -> String {
+    rule.replace_all(text, |found: &Captures| {
+        let kept = found.iter().skip(1).flatten().next();
+        format!("{}{gap}{HIDDEN}", kept.map_or("", |kept| kept.as_str()))
+    })
+    .into_owned()
+}
+
 pub fn credentials(text: &str) -> String {
+    let text = named(&named(text, &COMMAND, " "), &VALUES, " ");
     let mut hidden = String::with_capacity(text.len());
     for line in text.split_inclusive('\n') {
         let Some(found) = CREDENTIALS.captures(line) else {
@@ -206,13 +227,7 @@ pub fn keys(text: &str) -> String {
 
 pub fn tokens(text: &str) -> String {
     let text = LOGIN.replace_all(text, format!("${{1}}{HIDDEN}@"));
-    let text = QUERY.replace_all(&text, format!("${{1}}{HIDDEN}"));
-    TOKENS
-        .replace_all(&text, |found: &Captures| {
-            let label = found.get(1).or_else(|| found.get(2));
-            format!("{}{HIDDEN}", label.map_or("", |label| label.as_str()))
-        })
-        .into_owned()
+    named(&named(&text, &QUERY, ""), &TOKENS, "")
 }
 
 pub fn hide(text: &str) -> String {
