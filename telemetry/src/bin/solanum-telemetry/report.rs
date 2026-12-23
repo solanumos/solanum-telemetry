@@ -239,11 +239,11 @@ fn readme(asked: &Asked, notes: &[String]) -> String {
     text
 }
 
-pub fn run(rest: &[&str]) -> ExitCode {
-    let Some(asked) = asked(rest) else {
-        eprintln!("usage: solanum-telemetry report [--full] [--raw] [--to FOLDER] [--events]");
-        return ExitCode::from(2);
-    };
+pub fn run(rest: &[&str]) -> Option<ExitCode> {
+    asked(rest).map(made)
+}
+
+fn made(asked: Asked) -> ExitCode {
     let steps = Steps {
         events: asked.events,
     };

@@ -15,15 +15,38 @@ use solanum_telemetry::folder;
 use solanum_telemetry::settings::Settings;
 use solanum_telemetry::time;
 
-const USAGE: &str = "usage: solanum-telemetry [--tui]
-       solanum-telemetry report [--full] [--raw] [--to FOLDER] [--events]
-       solanum-telemetry crashes [--json [--logs]]
-       solanum-telemetry show NAME
-       solanum-telemetry forget [--events]
-       solanum-telemetry keep [--json]
-       solanum-telemetry keep on|off|days N|space MB [--events]
+const PROGRAM: &str = "solanum-telemetry";
+const HELP: &str = "\
+solanum-telemetry: a report of what went wrong, and the crash logs behind it
 
-Nothing is sent: a report is a zip for you to read and send yourself.";
+Nothing is sent: a report is a zip for you to read and to send yourself.
+
+Usage: solanum-telemetry [COMMAND]
+
+  (no command)            open the Check page in Settings, or in the terminal
+  --tui                   open it in this terminal
+
+A report
+  report                  make one in your home folder, with addresses masked
+    --full                with the start before this one, and more of each log
+    --to FOLDER           in another folder
+    --raw                 with nothing masked; don't post that one
+
+Crash logs
+  crashes                 the ones that are kept
+  show NAME               read one
+  forget                  delete them all, now
+
+How they're kept
+  keep                    whether they are, how long and in how much room
+  keep on | off           keep them, or don't: off deletes the ones kept so far
+  keep days N             delete them after N days
+  keep space MB           when they take more, the oldest go first
+
+For other programs
+  --json                  crashes and keep as JSON; crashes --json --logs holds
+                          each log's text too
+  --events                report, forget and keep as they go";
 
 pub struct Listed {
     pub name: String,
@@ -280,7 +303,11 @@ fn none() -> ExitCode {
     if tui::usable() {
         return screen::open();
     }
-    eprintln!("{USAGE}");
+    misused(&[])
+}
+
+fn misused(words: &[&str]) -> ExitCode {
+    print::misused(PROGRAM, &t(HELP, &[]), words);
     ExitCode::from(2)
 }
 
@@ -297,10 +324,10 @@ fn main() -> ExitCode {
         [] if !relayed => none(),
         ["--tui"] => screen::open(),
         ["-h" | "--help"] => {
-            println!("{USAGE}");
+            print::help(&t(HELP, &[]));
             ExitCode::SUCCESS
         }
-        ["report", ref rest @ ..] => report::run(rest),
+        ["report", ref rest @ ..] => report::run(rest).unwrap_or_else(|| misused(&words)),
         ["crashes"] => crashes(false, false),
         ["crashes", "--json"] => crashes(true, false),
         ["crashes", "--json", "--logs"] => crashes(true, true),
@@ -310,9 +337,6 @@ fn main() -> ExitCode {
         ["keep", "--json"] => kept(true),
         ["keep", verb @ ("on" | "off")] => run_helper("keep", verb, &[], relayed),
         ["keep", verb @ ("days" | "space"), value] => run_helper("keep", verb, &[value], relayed),
-        _ => {
-            eprintln!("{USAGE}");
-            ExitCode::from(2)
-        }
+        _ => misused(&words),
     }
 }
