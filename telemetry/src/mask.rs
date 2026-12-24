@@ -74,7 +74,7 @@ static HARDWARE: LazyLock<Regex> = LazyLock::new(|| {
 });
 static LABELED: LazyLock<Regex> = LazyLock::new(|| {
     pattern(
-        r"(?i)(\b(?:dev_|bssid\W{0,2}|addr\W{0,2})[0-9a-f]{2}[_:-]?[0-9a-f]{2}[_:-]?[0-9a-f]{2}[_:-]?)[0-9a-f]{2}[_:-]?[0-9a-f]{2}[_:-]?[0-9a-f]{2}\b",
+        r"(?i)(\b(?:dev_|bssid\W{0,2}|addr\W{0,2}|(?:en|wl|ww)x)[0-9a-f]{2}[_:-]?[0-9a-f]{2}[_:-]?[0-9a-f]{2}[_:-]?)[0-9a-f]{2}[_:-]?[0-9a-f]{2}[_:-]?[0-9a-f]{2}\b",
     )
 });
 
