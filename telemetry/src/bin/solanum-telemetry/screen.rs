@@ -33,13 +33,21 @@ fn me() -> Command {
     Command::new(path)
 }
 
-fn captured(screen: &mut Screen, args: &[&str]) -> io::Result<(bool, String)> {
+fn captured(
+    screen: &mut Screen,
+    command: &mut Command,
+    errors: bool,
+) -> io::Result<(bool, String)> {
     let fd = unsafe { libc::memfd_create(c"solanum-telemetry".as_ptr(), libc::MFD_CLOEXEC) };
     if fd < 0 {
         return Err(io::Error::last_os_error());
     }
     let mut file = unsafe { File::from_raw_fd(fd) };
-    let status = screen.hand(me().args(args).stdout(Stdio::from(file.try_clone()?)))?;
+    let into = Stdio::from(file.try_clone()?);
+    let status = screen.hand(match errors {
+        true => command.stderr(into),
+        false => command.stdout(into),
+    })?;
     file.seek(SeekFrom::Start(0))?;
     let mut text = String::new();
     file.read_to_string(&mut text)?;
@@ -63,16 +71,25 @@ fn newest(folder: &Path, since: SystemTime) -> Option<PathBuf> {
 fn make(screen: &mut Screen) {
     let home = paths::home();
     let since = SystemTime::now() - Duration::from_secs(1);
-    match screen.hand(me().arg("report").arg("--to").arg(&home)) {
-        Ok(status) if status.success() => match newest(&home, since) {
-            Some(path) => screen.told(
-                Status::Pass,
-                &t("Saved %s. Read it before you post it.", &[&path.display()]),
-            ),
-            None => screen.told(Status::Pass, &t("The report is made", &[])),
-        },
-        Ok(_) => screen.told(Status::Fail, &t("The report couldn't be made", &[])),
-        Err(error) => screen.told(Status::Fail, &error.to_string()),
+    let mut report = me();
+    report.args(["report", "--page", "--to"]).arg(&home);
+    let (made, why) = match captured(screen, &mut report, true) {
+        Ok(found) => found,
+        Err(error) => return screen.told(Status::Fail, &error.to_string()),
+    };
+    let why = why.trim().replace('\n', " ");
+    if !made {
+        let failed = t("The report couldn't be made", &[]);
+        let why = if why.is_empty() { failed } else { why };
+        return screen.told(Status::Fail, &why);
+    }
+    let saved = match newest(&home, since) {
+        Some(path) => t("Saved %s. Read it before you post it.", &[&path.display()]),
+        None => t("The report is made", &[]),
+    };
+    match why.is_empty() {
+        true => screen.told(Status::Pass, &saved),
+        false => screen.told(Status::Warn, &format!("{saved} {why}")),
     }
 }
 
@@ -86,7 +103,9 @@ fn change(screen: &mut Screen, action: &str, verb: &str, args: &[&str]) {
 }
 
 fn read(screen: &mut Screen) -> Option<Vec<Log>> {
-    let (ok, text) = match captured(screen, &["crashes", "--json", "--logs"]) {
+    let mut list = me();
+    list.args(["crashes", "--json", "--logs"]);
+    let (ok, text) = match captured(screen, &mut list, false) {
         Ok(found) => found,
         Err(error) => {
             screen.told(Status::Fail, &error.to_string());
@@ -127,7 +146,9 @@ fn open_log(screen: &mut Screen, at: usize) {
         return;
     };
     if log.text.is_none() {
-        match captured(screen, &["show", &log.name]) {
+        let mut show = me();
+        show.args(["show", &log.name]);
+        match captured(screen, &mut show, false) {
             Ok((true, text)) => log.text = Some(text),
             Ok(_) => screen.told(Status::Fail, &t("The crash log can't be read", &[])),
             Err(error) => screen.told(Status::Fail, &error.to_string()),

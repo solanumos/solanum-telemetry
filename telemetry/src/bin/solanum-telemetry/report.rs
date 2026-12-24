@@ -44,10 +44,12 @@ struct Asked {
     raw: bool,
     to: Option<PathBuf>,
     events: bool,
+    page: bool,
 }
 
 struct Steps {
     events: bool,
+    page: bool,
     told: RefCell<Told>,
     part: RefCell<String>,
 }
@@ -74,6 +76,9 @@ impl Steps {
     }
 
     fn say(&self, kind: Kind, text: &str) {
+        if self.page && print::lit() && matches!(kind, Kind::Warn | Kind::Fail | Kind::Skip) {
+            eprintln!("{text}");
+        }
         match kind {
             _ if self.events => events::send(&Event::new(kind, text)),
             _ if self.said(kind, text) => {}
@@ -100,6 +105,7 @@ fn asked(rest: &[&str]) -> Option<Asked> {
             "--full" => asked.full = true,
             "--raw" => asked.raw = true,
             "--events" => asked.events = true,
+            "--page" => asked.page = true,
             "--to" => asked.to = Some(PathBuf::from(words.next()?)),
             _ => return None,
         }
@@ -279,6 +285,7 @@ pub fn run(rest: &[&str]) -> Option<ExitCode> {
 fn made(asked: Asked) -> ExitCode {
     let steps = Steps {
         events: asked.events,
+        page: asked.page,
         told: RefCell::default(),
         part: RefCell::default(),
     };
