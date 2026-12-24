@@ -208,7 +208,10 @@ impl Names {
         }));
         for person in me.iter().chain(&people) {
             let with = if person.uid == you { YOU } else { SOMEONE };
-            names.push(Name::new(person.name.clone(), with));
+            names.push(Name {
+                exact: person.uid == you && person.name.chars().count() == 2,
+                ..Name::new(person.name.clone(), with)
+            });
             if person.full.split_whitespace().nth(1).is_some() {
                 names.push(Name::new(person.full.clone(), with));
             }
