@@ -7,6 +7,7 @@ use std::process::ExitCode;
 
 use serde_json::{Value, json};
 use solanum_common::events::{self, Ending, Events, Kind};
+use solanum_common::print::{self, Told};
 use solanum_common::privilege::{self, DISMISSED, NOT_ALLOWED, Root};
 use solanum_common::words::{self, t};
 use solanum_common::{log, run, tui};
@@ -14,15 +15,38 @@ use solanum_telemetry::folder;
 use solanum_telemetry::settings::Settings;
 use solanum_telemetry::time;
 
-const USAGE: &str = "usage: solanum-telemetry [--tui]
-       solanum-telemetry report [--full] [--raw] [--to FOLDER] [--events]
-       solanum-telemetry crashes [--json [--logs]]
-       solanum-telemetry show NAME
-       solanum-telemetry forget [--events]
-       solanum-telemetry keep [--json]
-       solanum-telemetry keep on|off|days N|space MB [--events]
+const PROGRAM: &str = "solanum-telemetry";
+const HELP: &str = "\
+solanum-telemetry: a report of what went wrong, and the crash logs behind it
 
-Nothing is sent: a report is a zip for you to read and send yourself.";
+Nothing is sent: a report is a zip for you to read and to send yourself.
+
+Usage: solanum-telemetry [COMMAND]
+
+  (no command)            open the Check page in Settings, or in the terminal
+  --tui                   open it in this terminal
+
+A report
+  report                  make one in your home folder, with addresses masked
+    --full                with the start before this one, and more of each log
+    --to FOLDER           in another folder
+    --raw                 with nothing masked; don't post that one
+
+Crash logs
+  crashes                 the ones that are kept
+  show NAME               read one
+  forget                  delete them all, now
+
+How they're kept
+  keep                    whether they are, how long and in how much room
+  keep on | off           keep them, or don't: off deletes the ones kept so far
+  keep days N             delete them after N days
+  keep space MB           when they take more, the oldest go first
+
+For other programs
+  --json                  crashes and keep as JSON; crashes --json --logs holds
+                          each log's text too
+  --events                report, forget and keep as they go";
 
 pub struct Listed {
     pub name: String,
@@ -89,17 +113,21 @@ fn working(events: Events, relayed: bool) -> ExitCode {
     }
     let mut events = events;
     let mut told = false;
+    let mut out = Told::new();
     for event in events.by_ref() {
+        told |= event.kind == Kind::Fail;
+        if out.heard(&event) {
+            continue;
+        }
         match event.kind {
             Kind::Ok | Kind::Done | Kind::Note | Kind::Text => println!("{}", event.text),
-            Kind::Warn | Kind::Fail => {
-                eprintln!("{}", event.text);
-                told |= event.kind == Kind::Fail;
-            }
+            Kind::Warn | Kind::Fail => eprintln!("{}", event.text),
             _ => {}
         }
     }
-    finish(&events.end(), told)
+    let ending = events.end();
+    out.end(ending.ok());
+    finish(&ending, told)
 }
 
 fn run_helper(action: &str, verb: &str, args: &[&str], relayed: bool) -> ExitCode {
@@ -191,11 +219,20 @@ fn crashes(json: bool, logs: bool) -> ExitCode {
     }
     if all.is_empty() {
         println!("{}", t("No crash logs are kept.", &[]));
+        return ExitCode::SUCCESS;
     }
-    for one in &all {
-        let when = time::local(time::from_micros(one.when.saturating_mul(1_000_000)));
-        let size = one.size.div_ceil(1024);
-        println!("{when}  {:<8} {size:>6} KB  {}", one.kind, one.name);
+    let rows = all.iter().map(|one| {
+        let when = match print::lit() {
+            true => print::when(one.when),
+            false => time::local(time::from_micros(one.when.saturating_mul(1_000_000))),
+        };
+        let size = format!("{:>6} KB", one.size.div_ceil(1024));
+        vec![when, one.kind.clone(), size, one.name.clone()]
+    });
+    print::columns(0, &rows.collect::<Vec<_>>());
+    if print::lit() {
+        println!();
+        print::aside(0, &t("solanum-telemetry show NAME reads one", &[]));
     }
     ExitCode::SUCCESS
 }
@@ -243,9 +280,12 @@ fn kept(json: bool) -> ExitCode {
     } else {
         t("off", &[])
     };
-    println!("{}", t("Keep crash logs: %s", &[&on]));
-    println!("{}", t("Delete them after: %d days", &[&settings.days]));
-    println!("{}", t("Space for them: %d MB", &[&settings.space]));
+    let rows = [
+        (t("Keep crash logs", &[]), on),
+        (t("Delete them after", &[]), t("%d days", &[&settings.days])),
+        (t("Room for them", &[]), t("%d MB", &[&settings.space])),
+    ];
+    print::pairs(0, &rows);
     ExitCode::SUCCESS
 }
 
@@ -263,7 +303,11 @@ fn none() -> ExitCode {
     if tui::usable() {
         return screen::open();
     }
-    eprintln!("{USAGE}");
+    misused(&[])
+}
+
+fn misused(words: &[&str]) -> ExitCode {
+    print::misused(PROGRAM, &t(HELP, &[]), words);
     ExitCode::from(2)
 }
 
@@ -280,10 +324,10 @@ fn main() -> ExitCode {
         [] if !relayed => none(),
         ["--tui"] => screen::open(),
         ["-h" | "--help"] => {
-            println!("{USAGE}");
+            print::help(&t(HELP, &[]));
             ExitCode::SUCCESS
         }
-        ["report", ref rest @ ..] => report::run(rest),
+        ["report", ref rest @ ..] => report::run(rest).unwrap_or_else(|| misused(&words)),
         ["crashes"] => crashes(false, false),
         ["crashes", "--json"] => crashes(true, false),
         ["crashes", "--json", "--logs"] => crashes(true, true),
@@ -293,9 +337,6 @@ fn main() -> ExitCode {
         ["keep", "--json"] => kept(true),
         ["keep", verb @ ("on" | "off")] => run_helper("keep", verb, &[], relayed),
         ["keep", verb @ ("days" | "space"), value] => run_helper("keep", verb, &[value], relayed),
-        _ => {
-            eprintln!("{USAGE}");
-            ExitCode::from(2)
-        }
+        _ => misused(&words),
     }
 }

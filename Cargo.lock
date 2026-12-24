@@ -848,7 +848,7 @@ checksum = "Could not get crate checksum"
 
 [[package]]
 name = "solanum-common"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "async-io",
  "crossterm",

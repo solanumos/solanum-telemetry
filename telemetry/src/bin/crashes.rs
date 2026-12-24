@@ -14,7 +14,7 @@ use solanum_telemetry::journal;
 use solanum_telemetry::notice::{self, Limit, Tell};
 use solanum_telemetry::settings::Settings;
 
-const APP: &str = "solanum-crashes";
+const APP: &str = "Crash logs";
 const DESKTOP: &str = "sway";
 const SHOWN: u32 = 30;
 const WAIT: Duration = Duration::from_secs(10 * 60);

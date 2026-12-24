@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -5,6 +6,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use solanum_common::events::{self, Event, Kind};
 use solanum_common::paths;
+use solanum_common::print::{self, Told, folded};
 use solanum_common::words::t;
 use solanum_telemetry::gather::{DEVICES, WIFI, safe_name};
 use solanum_telemetry::mask;
@@ -16,6 +18,23 @@ use crate::{helper, reason, why};
 
 const TICK: Duration = Duration::from_millis(100);
 const QUIET: Duration = Duration::from_secs(30);
+
+const PARTS: [(&str, &str); 8] = [
+    ("system.txt", "the system, its packages and its hardware"),
+    (
+        "desktop.txt",
+        "Sway's windows by program, its outputs and inputs, your units, the bar's log and Sway's log",
+    ),
+    ("your-journal.txt", "your journal"),
+    ("apt.txt", "what apt and dpkg did"),
+    ("journal.txt", "the system's journal"),
+    ("solanum.txt", "what Solanum's own programs said"),
+    (
+        "crash-logs/",
+        "each start's kernel errors and failed services, your crashes and your logins' Sway logs",
+    ),
+    ("install/", "the installer's logs"),
+];
 
 type Make = fn(bool) -> String;
 
@@ -29,16 +48,37 @@ struct Asked {
 
 struct Steps {
     events: bool,
+    told: RefCell<Told>,
+    part: RefCell<String>,
 }
 
 impl Steps {
+    fn said(&self, kind: Kind, text: &str) -> bool {
+        !self.events && self.told.borrow_mut().heard(&Event::new(kind, text))
+    }
+
+    fn part(&self, name: &str) {
+        if self.events || !print::lit() {
+            return self.say(Kind::Ok, name);
+        }
+        let what = PARTS.iter().find(|(part, _)| name.starts_with(part));
+        let what = what.map_or(name.to_string(), |(_, what)| {
+            let what = t(what, &[]);
+            let mut letters = what.chars();
+            let first = letters.next().into_iter().flat_map(char::to_uppercase);
+            first.chain(letters).collect()
+        });
+        if self.part.replace(what.clone()) != what {
+            self.said(Kind::Ok, &what);
+        }
+    }
+
     fn say(&self, kind: Kind, text: &str) {
-        if self.events {
-            events::send(&Event::new(kind, text));
-        } else if matches!(kind, Kind::Warn | Kind::Fail | Kind::Skip) {
-            eprintln!("{text}");
-        } else {
-            println!("{text}");
+        match kind {
+            _ if self.events => events::send(&Event::new(kind, text)),
+            _ if self.said(kind, text) => {}
+            Kind::Warn | Kind::Fail | Kind::Skip => eprintln!("{text}"),
+            _ => println!("{text}"),
         }
     }
 
@@ -147,7 +187,7 @@ fn root_parts(asked: &Asked, steps: &Steps, gathered: &mut Gathered) -> Result<(
             Kind::Result if event.text == DEVICES => gathered.devices.extend(event.items),
             Kind::Rule => {
                 if let Some(part) = current.take() {
-                    steps.say(Kind::Ok, &part.name);
+                    steps.part(&part.name);
                     gathered.parts.push(part);
                 }
                 if part_name(&event.text) {
@@ -206,46 +246,33 @@ fn readme(asked: &Asked, notes: &[String]) -> String {
         )
     };
     let made = time::local(SystemTime::now());
-    let mut text = format!("{first}\n\n");
-    text.push_str(&t(
+    let about = t(
         "A report from solanum-telemetry, made %s. Nothing was sent: this zip is yours to read and to send yourself.",
         &[&made],
-    ));
-    text.push_str("\n\n");
+    );
+    let mut text = format!("{}\n\n{}\n\n", folded(&first, 0), folded(&about, 0));
     text.push_str(&t("What's in it:", &[]));
     text.push('\n');
-    let rows = [
-        ("system.txt", "the system, its packages and its hardware"),
-        (
-            "desktop.txt",
-            "Sway's windows by program, its outputs and inputs, your units, the bar's log and Sway's log",
-        ),
-        ("your-journal.txt", "your journal"),
-        ("apt.txt", "what apt and dpkg did"),
-        ("journal.txt", "the system's journal"),
-        ("solanum.txt", "what Solanum's own programs said"),
-        (
-            "crash-logs/",
-            "each start's kernel errors and failed services, your crashes and your logins' Sway logs",
-        ),
-        ("install/", "the installer's logs"),
-    ];
-    for (name, what) in rows {
-        text.push_str(&format!("  {name:<18} {}\n", t(what, &[])));
+    for (name, what) in PARTS {
+        let start = format!("  {name:<18}");
+        let what = folded(&t(what, &[]), start.len());
+        text.push_str(&format!("{start}{what}\n"));
     }
     for note in notes {
-        text.push_str(&format!("\n{note}\n"));
+        text.push_str(&format!("\n{}\n", folded(note, 0)));
     }
     text
 }
 
-pub fn run(rest: &[&str]) -> ExitCode {
-    let Some(asked) = asked(rest) else {
-        eprintln!("usage: solanum-telemetry report [--full] [--raw] [--to FOLDER] [--events]");
-        return ExitCode::from(2);
-    };
+pub fn run(rest: &[&str]) -> Option<ExitCode> {
+    asked(rest).map(made)
+}
+
+fn made(asked: Asked) -> ExitCode {
     let steps = Steps {
         events: asked.events,
+        told: RefCell::default(),
+        part: RefCell::default(),
     };
     let folder = asked.to.clone().unwrap_or_else(paths::home);
     if !folder.is_dir() {
@@ -268,7 +295,7 @@ pub fn run(rest: &[&str]) -> ExitCode {
             return steps.stopped();
         }
         gathered.parts.push(Part::new(name, make(asked.full)));
-        steps.say(Kind::Ok, name);
+        steps.part(name);
     }
     if let Err(code) = root_parts(&asked, &steps, &mut gathered) {
         return code;
@@ -296,10 +323,14 @@ pub fn run(rest: &[&str]) -> ExitCode {
     match pack::pack(&folder, asked.raw, &parts) {
         Ok(path) => {
             let path = path.display().to_string();
-            if asked.events {
-                steps.say(Kind::Result, &path);
-            } else {
-                steps.say(Kind::Result, &t("Saved %s", &[&path]));
+            let saved = t("Saved %s", &[&path]);
+            match asked.events {
+                true => steps.say(Kind::Result, &path),
+                false if print::lit() => {
+                    println!();
+                    steps.say(Kind::Ok, &saved);
+                }
+                false => steps.say(Kind::Result, &saved),
             }
             let last = if asked.raw {
                 t("Nothing in it is masked. Don't post it.", &[])
@@ -309,7 +340,10 @@ pub fn run(rest: &[&str]) -> ExitCode {
                     &[],
                 )
             };
-            steps.say(Kind::Done, &last);
+            match !asked.events && print::lit() {
+                true => steps.say(Kind::Note, &last),
+                false => steps.say(Kind::Done, &last),
+            }
             ExitCode::SUCCESS
         }
         Err(error) => {
