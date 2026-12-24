@@ -12,7 +12,7 @@ if [ "$1" = remove ] && [ -z "${DPKG_ROOT:-}" ] && [ -d /run/systemd/system ]; t
     gid=$(getent passwd "$uid" | cut -d: -f4)
     if [ -n "$gid" ] && allowed solanum-crashes.service; then
       setpriv --reuid="$uid" --regid="$gid" --clear-groups setsid -w env -i PATH="$PATH" \
-        XDG_RUNTIME_DIR="/run/user/$uid" systemctl --user stop solanum-crashes.service \
+        XDG_RUNTIME_DIR="/run/user/$uid" systemctl --user --no-block stop solanum-crashes.service \
         </dev/null >/dev/null 2>&1 || true
     fi
   done
