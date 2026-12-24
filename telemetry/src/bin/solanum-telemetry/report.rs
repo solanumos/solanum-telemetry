@@ -140,6 +140,7 @@ struct Gathered {
     wifi: Vec<String>,
     devices: Vec<String>,
     notes: Vec<String>,
+    named: bool,
 }
 
 fn root_parts(asked: &Asked, steps: &Steps, gathered: &mut Gathered) -> Result<(), ExitCode> {
@@ -183,7 +184,10 @@ fn root_parts(asked: &Asked, steps: &Steps, gathered: &mut Gathered) -> Result<(
         };
         heard = Some(Instant::now());
         match event.kind {
-            Kind::Result if event.text == WIFI => gathered.wifi.extend(event.items),
+            Kind::Result if event.text == WIFI => {
+                gathered.named = true;
+                gathered.wifi.extend(event.items);
+            }
             Kind::Result if event.text == DEVICES => gathered.devices.extend(event.items),
             Kind::Rule => {
                 if let Some(part) = current.take() {
@@ -284,6 +288,7 @@ fn made(asked: Asked) -> ExitCode {
         wifi: Vec::new(),
         devices: Vec::new(),
         notes: Vec::new(),
+        named: false,
     };
     let yours: [(&str, Make); 3] = [
         ("system.txt", |_| report::system()),
@@ -312,6 +317,14 @@ fn made(asked: Asked) -> ExitCode {
                 "Your account isn't known here, so the masks can't hide its name.",
                 &[],
             ));
+        }
+        if !gathered.named {
+            let note = t(
+                "Wi-Fi and Bluetooth names couldn't be read, so they aren't hidden. Look for them before you post it.",
+                &[],
+            );
+            steps.say(Kind::Note, &note);
+            gathered.notes.push(note);
         }
         let mut taken = HashSet::new();
         for part in &mut parts {
