@@ -308,7 +308,21 @@ pub fn wifi_names(text: &str) -> Vec<String> {
             _ => {}
         }
     }
-    if wifi { vec![ssid, id] } else { Vec::new() }
+    if wifi {
+        vec![spelled(&ssid), ssid, id]
+    } else {
+        Vec::new()
+    }
+}
+
+fn spelled(name: &str) -> String {
+    name.bytes()
+        .map(|byte| match byte {
+            b'"' | b'\\' => format!("\\{}", char::from(byte)),
+            b' '..=b'~' => char::from(byte).to_string(),
+            _ => format!("\\x{byte:02x}"),
+        })
+        .collect()
 }
 
 fn unescape(value: &str) -> String {
