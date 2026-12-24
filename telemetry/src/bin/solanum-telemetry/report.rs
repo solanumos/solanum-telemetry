@@ -82,6 +82,10 @@ impl Steps {
         }
     }
 
+    fn asked_to_stop(&self) -> bool {
+        self.events && events::stopped()
+    }
+
     fn stopped(&self) -> ExitCode {
         self.say(Kind::Fail, &t("It was stopped, so no report was made", &[]));
         ExitCode::FAILURE
@@ -162,7 +166,7 @@ fn root_parts(asked: &Asked, steps: &Steps, gathered: &mut Gathered) -> Result<(
     let mut passed = false;
     let mut heard: Option<Instant> = None;
     loop {
-        if !passed && events::stopped() {
+        if !passed && steps.asked_to_stop() {
             passed = true;
             events.stop();
         }
@@ -296,7 +300,7 @@ fn made(asked: Asked) -> ExitCode {
         ("your-journal.txt", report::journal),
     ];
     for (name, make) in yours {
-        if events::stopped() {
+        if steps.asked_to_stop() {
             return steps.stopped();
         }
         gathered.parts.push(Part::new(name, make(asked.full)));
