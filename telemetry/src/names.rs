@@ -208,7 +208,10 @@ impl Names {
         }));
         for person in me.iter().chain(&people) {
             let with = if person.uid == you { YOU } else { SOMEONE };
-            names.push(Name::new(person.name.clone(), with));
+            names.push(Name {
+                exact: person.uid == you && person.name.chars().count() == 2,
+                ..Name::new(person.name.clone(), with)
+            });
             if person.full.split_whitespace().nth(1).is_some() {
                 names.push(Name::new(person.full.clone(), with));
             }
@@ -305,7 +308,21 @@ pub fn wifi_names(text: &str) -> Vec<String> {
             _ => {}
         }
     }
-    if wifi { vec![ssid, id] } else { Vec::new() }
+    if wifi {
+        vec![spelled(&ssid), ssid, id]
+    } else {
+        Vec::new()
+    }
+}
+
+fn spelled(name: &str) -> String {
+    name.bytes()
+        .map(|byte| match byte {
+            b'"' | b'\\' => format!("\\{}", char::from(byte)),
+            b' '..=b'~' => char::from(byte).to_string(),
+            _ => format!("\\x{byte:02x}"),
+        })
+        .collect()
 }
 
 fn unescape(value: &str) -> String {

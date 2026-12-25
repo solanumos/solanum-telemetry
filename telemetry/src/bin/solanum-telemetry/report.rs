@@ -14,7 +14,7 @@ use solanum_telemetry::names::Names;
 use solanum_telemetry::pack::{self, Part};
 use solanum_telemetry::{report, time};
 
-use crate::{helper, reason, why};
+use crate::{helper, reason, refused, why};
 
 const TICK: Duration = Duration::from_millis(100);
 const QUIET: Duration = Duration::from_secs(30);
@@ -44,10 +44,12 @@ struct Asked {
     raw: bool,
     to: Option<PathBuf>,
     events: bool,
+    page: bool,
 }
 
 struct Steps {
     events: bool,
+    page: bool,
     told: RefCell<Told>,
     part: RefCell<String>,
 }
@@ -74,12 +76,19 @@ impl Steps {
     }
 
     fn say(&self, kind: Kind, text: &str) {
+        if self.page && print::lit() && matches!(kind, Kind::Warn | Kind::Fail | Kind::Skip) {
+            eprintln!("{text}");
+        }
         match kind {
             _ if self.events => events::send(&Event::new(kind, text)),
             _ if self.said(kind, text) => {}
             Kind::Warn | Kind::Fail | Kind::Skip => eprintln!("{text}"),
             _ => println!("{text}"),
         }
+    }
+
+    fn asked_to_stop(&self) -> bool {
+        self.events && events::stopped()
     }
 
     fn stopped(&self) -> ExitCode {
@@ -96,6 +105,7 @@ fn asked(rest: &[&str]) -> Option<Asked> {
             "--full" => asked.full = true,
             "--raw" => asked.raw = true,
             "--events" => asked.events = true,
+            "--page" => asked.page = true,
             "--to" => asked.to = Some(PathBuf::from(words.next()?)),
             _ => return None,
         }
@@ -140,6 +150,7 @@ struct Gathered {
     wifi: Vec<String>,
     devices: Vec<String>,
     notes: Vec<String>,
+    named: bool,
 }
 
 fn root_parts(asked: &Asked, steps: &Steps, gathered: &mut Gathered) -> Result<(), ExitCode> {
@@ -161,7 +172,7 @@ fn root_parts(asked: &Asked, steps: &Steps, gathered: &mut Gathered) -> Result<(
     let mut passed = false;
     let mut heard: Option<Instant> = None;
     loop {
-        if !passed && events::stopped() {
+        if !passed && steps.asked_to_stop() {
             passed = true;
             events.stop();
         }
@@ -183,7 +194,10 @@ fn root_parts(asked: &Asked, steps: &Steps, gathered: &mut Gathered) -> Result<(
         };
         heard = Some(Instant::now());
         match event.kind {
-            Kind::Result if event.text == WIFI => gathered.wifi.extend(event.items),
+            Kind::Result if event.text == WIFI => {
+                gathered.named = true;
+                gathered.wifi.extend(event.items);
+            }
             Kind::Result if event.text == DEVICES => gathered.devices.extend(event.items),
             Kind::Rule => {
                 if let Some(part) = current.take() {
@@ -228,7 +242,11 @@ fn root_parts(asked: &Asked, steps: &Steps, gathered: &mut Gathered) -> Result<(
         gathered.parts.push(part);
     }
     let say = if received { incomplete } else { left_out };
-    steps.say(Kind::Skip, &say(&told.unwrap_or_else(|| why(&ending))));
+    let told = match refused(&ending) {
+        true => reason(&ending),
+        false => told.unwrap_or_else(|| why(&ending)),
+    };
+    steps.say(Kind::Skip, &say(&told));
     gathered.notes.push(say(&reason(&ending)));
     Ok(())
 }
@@ -271,6 +289,7 @@ pub fn run(rest: &[&str]) -> Option<ExitCode> {
 fn made(asked: Asked) -> ExitCode {
     let steps = Steps {
         events: asked.events,
+        page: asked.page,
         told: RefCell::default(),
         part: RefCell::default(),
     };
@@ -284,6 +303,7 @@ fn made(asked: Asked) -> ExitCode {
         wifi: Vec::new(),
         devices: Vec::new(),
         notes: Vec::new(),
+        named: false,
     };
     let yours: [(&str, Make); 3] = [
         ("system.txt", |_| report::system()),
@@ -291,7 +311,7 @@ fn made(asked: Asked) -> ExitCode {
         ("your-journal.txt", report::journal),
     ];
     for (name, make) in yours {
-        if events::stopped() {
+        if steps.asked_to_stop() {
             return steps.stopped();
         }
         gathered.parts.push(Part::new(name, make(asked.full)));
@@ -313,6 +333,14 @@ fn made(asked: Asked) -> ExitCode {
                 &[],
             ));
         }
+        if !gathered.named {
+            let note = t(
+                "Wi-Fi and Bluetooth names couldn't be read, so they aren't hidden. Look for them before you post it.",
+                &[],
+            );
+            steps.say(Kind::Warn, &note);
+            gathered.notes.push(note);
+        }
         let mut taken = HashSet::new();
         for part in &mut parts {
             part.text = names.hide(&mask::hide(&part.text));
@@ -325,7 +353,7 @@ fn made(asked: Asked) -> ExitCode {
             let path = path.display().to_string();
             let saved = t("Saved %s", &[&path]);
             match asked.events {
-                true => steps.say(Kind::Result, &path),
+                true => events::send(&Event::new(Kind::Result, &saved).with(&["PASS"])),
                 false if print::lit() => {
                     println!();
                     steps.say(Kind::Ok, &saved);

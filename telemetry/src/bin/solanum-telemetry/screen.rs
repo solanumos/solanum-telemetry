@@ -33,13 +33,21 @@ fn me() -> Command {
     Command::new(path)
 }
 
-fn captured(screen: &mut Screen, args: &[&str]) -> io::Result<(bool, String)> {
+fn captured(
+    screen: &mut Screen,
+    command: &mut Command,
+    errors: bool,
+) -> io::Result<(bool, String)> {
     let fd = unsafe { libc::memfd_create(c"solanum-telemetry".as_ptr(), libc::MFD_CLOEXEC) };
     if fd < 0 {
         return Err(io::Error::last_os_error());
     }
     let mut file = unsafe { File::from_raw_fd(fd) };
-    let status = screen.hand(me().args(args).stdout(Stdio::from(file.try_clone()?)))?;
+    let into = Stdio::from(file.try_clone()?);
+    let status = screen.hand(match errors {
+        true => command.stderr(into),
+        false => command.stdout(into),
+    })?;
     file.seek(SeekFrom::Start(0))?;
     let mut text = String::new();
     file.read_to_string(&mut text)?;
@@ -63,16 +71,25 @@ fn newest(folder: &Path, since: SystemTime) -> Option<PathBuf> {
 fn make(screen: &mut Screen) {
     let home = paths::home();
     let since = SystemTime::now() - Duration::from_secs(1);
-    match screen.hand(me().arg("report").arg("--to").arg(&home)) {
-        Ok(status) if status.success() => match newest(&home, since) {
-            Some(path) => screen.told(
-                Status::Pass,
-                &t("Saved %s. Read it before you post it.", &[&path.display()]),
-            ),
-            None => screen.told(Status::Pass, &t("The report is made", &[])),
-        },
-        Ok(_) => screen.told(Status::Fail, &t("The report couldn't be made", &[])),
-        Err(error) => screen.told(Status::Fail, &error.to_string()),
+    let mut report = me();
+    report.args(["report", "--page", "--to"]).arg(&home);
+    let (made, why) = match captured(screen, &mut report, true) {
+        Ok(found) => found,
+        Err(error) => return screen.told(Status::Fail, &error.to_string()),
+    };
+    let why = why.trim().replace('\n', " ");
+    if !made {
+        let failed = t("The report couldn't be made", &[]);
+        let why = if why.is_empty() { failed } else { why };
+        return screen.told(Status::Fail, &why);
+    }
+    let saved = match newest(&home, since) {
+        Some(path) => t("Saved %s. Read it before you post it.", &[&path.display()]),
+        None => t("The report is made", &[]),
+    };
+    match why.is_empty() {
+        true => screen.told(Status::Pass, &saved),
+        false => screen.told(Status::Warn, &format!("{saved} {why}")),
     }
 }
 
@@ -86,7 +103,9 @@ fn change(screen: &mut Screen, action: &str, verb: &str, args: &[&str]) {
 }
 
 fn read(screen: &mut Screen) -> Option<Vec<Log>> {
-    let (ok, text) = match captured(screen, &["crashes", "--json", "--logs"]) {
+    let mut list = me();
+    list.args(["crashes", "--json", "--logs"]);
+    let (ok, text) = match captured(screen, &mut list, false) {
         Ok(found) => found,
         Err(error) => {
             screen.told(Status::Fail, &error.to_string());
@@ -106,9 +125,9 @@ fn read(screen: &mut Screen) -> Option<Vec<Log>> {
             continue;
         };
         let what = match (one["program"].as_str(), kind) {
-            (Some(program), _) => program.to_string(),
-            (None, "start") => t("Start of the computer", &[]),
-            (None, "session") => t("Login", &[]),
+            (Some(program), _) => t("%s crashed", &[&program]),
+            (None, "start") => t("Errors while the computer started", &[]),
+            (None, "session") => t("What the desktop wrote after login", &[]),
             (None, kind) => kind.to_string(),
         };
         logs.push(Log {
@@ -127,7 +146,9 @@ fn open_log(screen: &mut Screen, at: usize) {
         return;
     };
     if log.text.is_none() {
-        match captured(screen, &["show", &log.name]) {
+        let mut show = me();
+        show.args(["show", &log.name]);
+        match captured(screen, &mut show, false) {
             Ok((true, text)) => log.text = Some(text),
             Ok(_) => screen.told(Status::Fail, &t("The crash log can't be read", &[])),
             Err(error) => screen.told(Status::Fail, &error.to_string()),
@@ -161,7 +182,7 @@ fn look(screen: &mut Screen) {
         Some(0) => return screen.notice(&t("No crash logs are kept", &[])),
         Some(_) => {}
     }
-    let page = Page::new(&t("Kept crash logs", &[])).fill(log_rows);
+    let page = Page::new(&t("Kept logs", &[])).fill(log_rows);
     if let Err(error) = screen.open(page) {
         screen.told(Status::Fail, &error.to_string());
     }
@@ -204,16 +225,16 @@ fn rows() -> Vec<Row> {
             ))
             .on_change(|_, screen| make(screen)),
         Row::heading(&t("Crash logs", &[])),
-        Row::opens(&t("Read the kept ones", &[]))
+        Row::opens(&t("Read the crash logs", &[]))
             .keywords(&["crash", "logs"])
             .help(&t(
                 "Each start's errors and failed services, each crash, each login's Sway log",
                 &[],
             ))
             .on_change(|_, screen| look(screen)),
-        Row::toggle(&t("Keep them", &[]), settings.on)
+        Row::toggle(&t("Keep crash logs", &[]), settings.on)
             .help(&t(
-                "On this computer, for root alone. Turned off, the ones kept so far go",
+                "On this computer, and only administrators can read them. Turning it off deletes the ones kept so far",
                 &[],
             ))
             .on_change(|value, screen| {
@@ -225,28 +246,28 @@ fn rows() -> Vec<Row> {
                 );
             }),
         Row::choice(
-            &t("Delete them after", &[]),
+            &t("Delete crash logs after", &[]),
             &days,
             &settings.days.to_string(),
         )
-        .help(&t("The oldest go first", &[]))
+        .help(&t("The oldest are deleted first", &[]))
         .on_change(|value, screen| change(screen, "keep", "days", &[value])),
         Row::choice(
-            &t("Room for them", &[]),
+            &t("Most space for crash logs", &[]),
             &space,
             &settings.space.to_string(),
         )
-        .help(&t("When they take more, the oldest go first", &[]))
+        .help(&t("When they take more, the oldest are deleted first", &[]))
         .on_change(|value, screen| change(screen, "keep", "space", &[value])),
-        Row::button(&t("Delete the kept ones", &[]), &t("Delete", &[]))
-            .help(&t("All of them, now. Keeping new ones goes on", &[]))
+        Row::button(&t("Delete all crash logs", &[]), &t("Delete", &[]))
+            .help(&t("All that are kept now. New ones are still kept", &[]))
             .on_change(|_, screen| forget(screen)),
     ]
 }
 
 pub fn open() -> ExitCode {
     let about = "Nothing is sent: a report is yours to read, and to send yourself";
-    let page = Page::new(&t("Crash logs and reports", &[]))
+    let page = Page::new(&t("Problem reports", &[]))
         .about(&t(about, &[]))
         .fill(rows);
     match tui::run(page) {
