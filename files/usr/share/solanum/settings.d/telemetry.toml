@@ -12,10 +12,22 @@ run = ["solanum-telemetry", "report", "--events"]
 events = true
 
 [[row]]
-name = "check.keep"
+name = "check.crashes"
 page = "check"
 section = "Crash logs"
 after = "check.report"
+label = "Read the crash logs"
+help = "Each start's errors and failed services, each crash and each login's Sway log, in a terminal"
+keywords = ["crash", "logs", "journal", "kept"]
+kind = "button"
+press = "Read"
+run = ["x-terminal-emulator", "-e", "solanum-telemetry", "--tui"]
+
+[[row]]
+name = "check.keep"
+page = "check"
+section = "Crash logs"
+after = "check.crashes"
 label = "Keep crash logs"
 help = "On this computer, and only administrators can read them. Turning it off deletes the ones kept so far"
 keywords = ["crash", "logs", "privacy", "telemetry"]
@@ -115,15 +127,3 @@ press = "Delete"
 when = ["check.keep=yes"]
 run = ["solanum-telemetry", "forget", "--events"]
 events = true
-
-[[row]]
-name = "check.crashes"
-page = "check"
-section = "Crash logs"
-after = "check.forget"
-label = "Read the crash logs"
-help = "Each start's errors and failed services, each crash and each login's Sway log, in a terminal"
-keywords = ["crash", "logs", "journal", "kept"]
-kind = "button"
-press = "Read"
-run = ["x-terminal-emulator", "-e", "solanum-telemetry", "--tui"]
