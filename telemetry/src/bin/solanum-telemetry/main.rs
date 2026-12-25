@@ -282,8 +282,14 @@ fn kept(json: bool) -> ExitCode {
     };
     let rows = [
         (t("Keep crash logs", &[]), on),
-        (t("Delete them after", &[]), t("%d days", &[&settings.days])),
-        (t("Room for them", &[]), t("%d MB", &[&settings.space])),
+        (
+            t("Delete crash logs after", &[]),
+            t("%d days", &[&settings.days]),
+        ),
+        (
+            t("Most space for crash logs", &[]),
+            t("%d MB", &[&settings.space]),
+        ),
     ];
     print::pairs(0, &rows);
     ExitCode::SUCCESS

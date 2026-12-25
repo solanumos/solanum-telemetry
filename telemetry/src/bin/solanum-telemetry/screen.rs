@@ -225,16 +225,16 @@ fn rows() -> Vec<Row> {
             ))
             .on_change(|_, screen| make(screen)),
         Row::heading(&t("Crash logs", &[])),
-        Row::opens(&t("Read the kept ones", &[]))
+        Row::opens(&t("Read the crash logs", &[]))
             .keywords(&["crash", "logs"])
             .help(&t(
                 "Each start's errors and failed services, each crash, each login's Sway log",
                 &[],
             ))
             .on_change(|_, screen| look(screen)),
-        Row::toggle(&t("Keep them", &[]), settings.on)
+        Row::toggle(&t("Keep crash logs", &[]), settings.on)
             .help(&t(
-                "On this computer, for root alone. Turned off, the ones kept so far go",
+                "On this computer, and only administrators can read them. Turning it off deletes the ones kept so far",
                 &[],
             ))
             .on_change(|value, screen| {
@@ -246,21 +246,21 @@ fn rows() -> Vec<Row> {
                 );
             }),
         Row::choice(
-            &t("Delete them after", &[]),
+            &t("Delete crash logs after", &[]),
             &days,
             &settings.days.to_string(),
         )
-        .help(&t("The oldest go first", &[]))
+        .help(&t("The oldest are deleted first", &[]))
         .on_change(|value, screen| change(screen, "keep", "days", &[value])),
         Row::choice(
-            &t("Room for them", &[]),
+            &t("Most space for crash logs", &[]),
             &space,
             &settings.space.to_string(),
         )
-        .help(&t("When they take more, the oldest go first", &[]))
+        .help(&t("When they take more, the oldest are deleted first", &[]))
         .on_change(|value, screen| change(screen, "keep", "space", &[value])),
-        Row::button(&t("Delete the kept ones", &[]), &t("Delete", &[]))
-            .help(&t("All of them, now. Keeping new ones goes on", &[]))
+        Row::button(&t("Delete all crash logs", &[]), &t("Delete", &[]))
+            .help(&t("All that are kept now. New ones are still kept", &[]))
             .on_change(|_, screen| forget(screen)),
     ]
 }
