@@ -349,7 +349,7 @@ fn made(asked: Asked) -> ExitCode {
             let path = path.display().to_string();
             let saved = t("Saved %s", &[&path]);
             match asked.events {
-                true => steps.say(Kind::Result, &path),
+                true => events::send(&Event::new(Kind::Result, &saved).with(&["PASS"])),
                 false if print::lit() => {
                     println!();
                     steps.say(Kind::Ok, &saved);
