@@ -46,16 +46,17 @@ pub fn pass() -> io::Result<Outcome> {
         return Ok(Outcome::Off);
     }
     let now = SystemTime::now();
-    let mut floor = oldest(&settings, now);
-    if let Some(first) = folder.kept().first() {
-        floor = floor.max(first.when);
-    }
+    let mut since = oldest(&settings, now);
     if let Some(mark) = folder.forgotten() {
-        floor = floor.max(mark);
+        since = since.max(mark);
     }
-    let floor = floor.min(now);
+    let since = since.min(now);
+    let kept = folder.kept();
+    let floor = kept
+        .first()
+        .map_or(since, |first| since.max(first.when.min(now)));
     let mut problems = starts::keep(&folder, floor);
-    problems.extend(dumps::keep(&folder, floor));
+    problems.extend(dumps::keep(&folder, since));
     problems.extend(sessions::keep(&folder, floor));
     problems.extend(trim(&folder, &settings));
     Ok(Outcome::Kept(problems))
