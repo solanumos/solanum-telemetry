@@ -1,9 +1,8 @@
-use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
-use std::os::unix::fs::OpenOptionsExt;
+use std::io::{self, Cursor, Write};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use solanum_common::fs as files;
 use zip::result::ZipError;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipWriter};
@@ -11,6 +10,7 @@ use zip::{CompressionMethod, DateTime, ZipWriter};
 use crate::time;
 
 const TRIES: u32 = 100;
+const MODE: u32 = 0o600;
 
 pub struct Part {
     pub name: String,
@@ -26,7 +26,7 @@ impl Part {
     }
 }
 
-fn create(folder: &Path, raw: bool, now: SystemTime) -> io::Result<(PathBuf, File)> {
+fn free(folder: &Path, raw: bool, now: SystemTime) -> io::Result<PathBuf> {
     let at = time::clock(now, true);
     let stem = format!(
         "solanum-report-{}{:04}{:02}{:02}-{:02}{:02}{:02}",
@@ -44,16 +44,8 @@ fn create(folder: &Path, raw: bool, now: SystemTime) -> io::Result<(PathBuf, Fil
             _ => format!("{stem}-{count}.zip"),
         };
         let path = folder.join(name);
-        let opened = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-            .open(&path);
-        match opened {
-            Ok(file) => return Ok((path, file)),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(error),
+        if path.symlink_metadata().is_err() {
+            return Ok(path);
         }
     }
     Err(io::Error::new(
@@ -84,12 +76,12 @@ fn cause(error: ZipError) -> io::Error {
     }
 }
 
-fn write(file: File, parts: &[Part], now: SystemTime) -> io::Result<()> {
+fn zipped(parts: &[Part], now: SystemTime) -> io::Result<Vec<u8>> {
     let options = SimpleFileOptions::default()
         .compression_method(CompressionMethod::Deflated)
-        .unix_permissions(0o600)
+        .unix_permissions(MODE)
         .last_modified_time(stamp(now));
-    let mut zip = ZipWriter::new(file);
+    let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
     if let Some(first) = parts.first() {
         zip.set_comment(first.text.lines().next().unwrap_or(""));
     }
@@ -97,19 +89,12 @@ fn write(file: File, parts: &[Part], now: SystemTime) -> io::Result<()> {
         zip.start_file(part.name.as_str(), options).map_err(cause)?;
         zip.write_all(part.text.as_bytes())?;
     }
-    let mut file = zip.finish().map_err(cause)?;
-    file.flush()?;
-    file.sync_all()
+    Ok(zip.finish().map_err(cause)?.into_inner())
 }
 
 pub fn pack(folder: &Path, raw: bool, parts: &[Part]) -> io::Result<PathBuf> {
     let now = SystemTime::now();
-    let (path, file) = create(folder, raw, now)?;
-    match write(file, parts, now) {
-        Ok(()) => Ok(path),
-        Err(error) => {
-            let _ = fs::remove_file(&path);
-            Err(error)
-        }
-    }
+    let path = free(folder, raw, now)?;
+    files::install(&path, &zipped(parts, now)?, MODE)?;
+    Ok(path)
 }
