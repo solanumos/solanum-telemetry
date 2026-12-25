@@ -334,7 +334,7 @@ fn made(asked: Asked) -> ExitCode {
                 "Wi-Fi and Bluetooth names couldn't be read, so they aren't hidden. Look for them before you post it.",
                 &[],
             );
-            steps.say(Kind::Note, &note);
+            steps.say(Kind::Warn, &note);
             gathered.notes.push(note);
         }
         let mut taken = HashSet::new();
