@@ -267,7 +267,7 @@ fn rows() -> Vec<Row> {
 
 pub fn open() -> ExitCode {
     let about = "Nothing is sent: a report is yours to read, and to send yourself";
-    let page = Page::new(&t("Crash logs and reports", &[]))
+    let page = Page::new(&t("Problem reports", &[]))
         .about(&t(about, &[]))
         .fill(rows);
     match tui::run(page) {
