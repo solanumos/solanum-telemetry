@@ -125,9 +125,9 @@ fn read(screen: &mut Screen) -> Option<Vec<Log>> {
             continue;
         };
         let what = match (one["program"].as_str(), kind) {
-            (Some(program), _) => program.to_string(),
-            (None, "start") => t("Start of the computer", &[]),
-            (None, "session") => t("Login", &[]),
+            (Some(program), _) => t("%s crashed", &[&program]),
+            (None, "start") => t("Errors while the computer started", &[]),
+            (None, "session") => t("What the desktop wrote after login", &[]),
             (None, kind) => kind.to_string(),
         };
         logs.push(Log {
@@ -182,7 +182,7 @@ fn look(screen: &mut Screen) {
         Some(0) => return screen.notice(&t("No crash logs are kept", &[])),
         Some(_) => {}
     }
-    let page = Page::new(&t("Kept crash logs", &[])).fill(log_rows);
+    let page = Page::new(&t("Kept logs", &[])).fill(log_rows);
     if let Err(error) = screen.open(page) {
         screen.told(Status::Fail, &error.to_string());
     }
