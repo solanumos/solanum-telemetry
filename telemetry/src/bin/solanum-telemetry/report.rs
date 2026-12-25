@@ -14,7 +14,7 @@ use solanum_telemetry::names::Names;
 use solanum_telemetry::pack::{self, Part};
 use solanum_telemetry::{report, time};
 
-use crate::{helper, reason, why};
+use crate::{helper, reason, refused, why};
 
 const TICK: Duration = Duration::from_millis(100);
 const QUIET: Duration = Duration::from_secs(30);
@@ -242,7 +242,11 @@ fn root_parts(asked: &Asked, steps: &Steps, gathered: &mut Gathered) -> Result<(
         gathered.parts.push(part);
     }
     let say = if received { incomplete } else { left_out };
-    steps.say(Kind::Skip, &say(&told.unwrap_or_else(|| why(&ending))));
+    let told = match refused(&ending) {
+        true => reason(&ending),
+        false => told.unwrap_or_else(|| why(&ending)),
+    };
+    steps.say(Kind::Skip, &say(&told));
     gathered.notes.push(say(&reason(&ending)));
     Ok(())
 }

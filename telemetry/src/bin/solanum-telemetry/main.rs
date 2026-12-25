@@ -69,19 +69,22 @@ pub fn helper(action: &str, verb: &str, args: &[&str]) -> io::Result<Events> {
     root(action, verb, args).run()
 }
 
+pub fn refused(ending: &Ending) -> bool {
+    matches!(ending.code, Some(DISMISSED | NOT_ALLOWED))
+}
+
 pub fn why(ending: &Ending) -> String {
-    match ending.code {
-        Some(DISMISSED) => t("The administrator's password was dismissed", &[]),
-        Some(NOT_ALLOWED) => t("An administrator's password wasn't given", &[]),
-        _ if !ending.errors.trim().is_empty() => ending.errors.trim().to_string(),
-        _ => ending.to_string(),
+    match ending.errors.trim() {
+        _ if refused(ending) => t("No password was given, so nothing changed", &[]),
+        "" => ending.to_string(),
+        errors => errors.to_string(),
     }
 }
 
 pub fn reason(ending: &Ending) -> String {
-    match ending.code {
-        Some(DISMISSED | NOT_ALLOWED) => why(ending),
-        _ => t("The helper stopped", &[]),
+    match refused(ending) {
+        true => t("No password was given", &[]),
+        false => t("The helper stopped", &[]),
     }
 }
 
